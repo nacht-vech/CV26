@@ -1,0 +1,12 @@
+# === [SECTION 11.1]: THƯ VIỆN XỬ LÝ ẢNH VÀ TÍNH TOÁN MA TRẬN ===
+opencv-python>=4.9.0,<5.0.0
+numpy>=1.26.0
+
+# === [SECTION 11.2]: WEB BACKEND FASTAPI VÀ TEMPLATE DASHBOARD ===
+fastapi>=0.111.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.9
+jinja2>=3.1.4
+
+# === [SECTION 11.3]: THƯ VIỆN KIỂM THỬ API (TESTCLIENT) ===
+httpx>=0.27.0
