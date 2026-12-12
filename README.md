@@ -82,17 +82,3 @@ Sau đó mở trình duyệt tại địa chỉ: `http://127.0.0.1:8000`
 | `GET` | `/api/stats` | Lấy thống kê phiên làm việc và danh sách SV đã đăng ký |
 | `POST` | `/api/reset` | Đặt lại thống kê phiên (`?clear_enrolled=true/false`) |
 
-<!-- === [SECTION 12.6]: GHI CHÚ BẢO VỆ ĐỒ ÁN === -->
-## 6. Tra cứu nhanh khi bảo vệ đồ án
-
-Mọi file mã nguồn đều được đánh dấu tiêu đề từng khối theo chuẩn `# === [SECTION X.Y]: TÊN PHẦN ===` bằng tiếng Việt:
-- `SECTION 1.x`: Cấu hình tham số trong `config.py`
-- `SECTION 2.x`: Tiền xử lý ảnh trong `modules/preprocessor.py`
-- `SECTION 3.x`: Phát hiện khuôn mặt & Otsu mắt trong `modules/face_detector.py`
-- `SECTION 4.x`: LBP 8x8 + SVM / KNN / Chi-squared trong `modules/face_recognizer.py`
-- `SECTION 5.x`: Pinhole Camera + solvePnP trong `modules/head_pose.py`
-- `SECTION 6.x`: Điểm tập trung, cửa sổ trượt 5 khung & Rule/RBF-SVM trong `modules/concentration_evaluator.py`
-- `SECTION 7.x`: Pipeline tổng hợp, vẽ trực quan & CSV trong `pipeline.py`
-- `SECTION 8.x`: FastAPI Backend trong `app.py`
-- `SECTION 9.x`: Giao diện Web Dashboard trong `templates/index.html`
-- `SECTION 10.x`: Kiểm thử & đánh giá định lượng trong `evaluate_and_test.py`
