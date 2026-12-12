@@ -1,20 +1,8 @@
-"""
-Bộ kiểm thử và đánh giá định lượng tự động toàn diện cho hệ thống:
-1. Kiểm thử tiền xử lý ảnh: PSNR khử nhiễu Gaussian 5x5, độ tương phản CLAHE, biên Sobel
-2. Kiểm thử phân đoạn mắt Otsu (eye_open_score) và ước lượng 6 điểm mốc 2D
-3. Đánh giá MAE & RMSE 3 góc Euler (Yaw, Pitch, Roll) của Pinhole + cv2.solvePnP
-4. Đánh giá Accuracy, Precision, Recall, F1-score, ROC-AUC cho LBP 8x8 + SVM / KNN / Chi-squared
-5. Đánh giá phân lớp 4 trạng thái tập trung (Rule-based & RBF-SVM) kèm Confusion Matrix 4x4
-   và làm mượt cửa sổ trượt 5 khung hình
-6. Đo hiệu năng tốc độ khung hình (FPS) của pipeline và kiểm tra xuất nhật ký CSV
-7. Kiểm thử tích hợp 6 endpoint FastAPI bằng TestClient
-"""
-
 from pathlib import Path
 import sys
 import tempfile
 import time
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 from fastapi.testclient import TestClient
@@ -157,13 +145,10 @@ def generate_synthetic_eye_patch(is_open: bool) -> np.ndarray:
 def compute_classification_metrics(
     y_true: List[int],
     y_pred: List[int],
-    score_matrix: np.ndarray,
+    score_matrix: Optional[np.ndarray],
     num_classes: int,
-) -> Dict[str, object]:
-    """
-    Tính toán đầy đủ Accuracy, Precision (macro), Recall (macro), F1-score (macro),
-    ROC-AUC (macro One-vs-Rest theo quy tắc hình thang) và Confusion Matrix.
-    """
+) -> Dict[str, Any]:
+
     y_t = np.asarray(y_true, dtype=np.int32)
     y_p = np.asarray(y_pred, dtype=np.int32)
 
@@ -483,7 +468,8 @@ def test_concentration_evaluator_and_confusion_matrix() -> Dict[str, object]:
 
     print("\n  Confusion Matrix 4x4 (RBF-SVM) [Hàng: Thực tế | Cột: Dự đoán]:")
     short_names = ["0:GucDau", "1:MatTT", "2:TapTrg", "3:TTCao"]
-    header = "  " + f"{'Thực\\Dự':<12}" + "".join(f"{n:>10}" for n in short_names)
+    label_hdr = "Thực\\Dự"
+    header = "  " + f"{label_hdr:<12}" + "".join(f"{n:>10}" for n in short_names)
     print(header)
     cm_svm = m_svm["confusion_matrix"]
     for i, name in enumerate(short_names):

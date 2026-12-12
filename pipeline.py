@@ -5,13 +5,15 @@ Pipeline tổng hợp liên kết 5 module xử lý thị giác máy tính:
 3. FaceRecognizer (LBP 8x8 + Chi-squared / SVM / KNN)
 4. HeadPoseEstimator (Pinhole + solvePnP -> Yaw, Pitch, Roll & Gaze 2D)
 5. ConcentrationEvaluator (Điểm 0-100%, làm mượt 5 khung hình, Rule-based + RBF-SVM)
-Cùng chức năng vẽ trực quan Bounding Box đổi màu, mũi tên hướng nhìn và xuất nhật ký CSV.
+Cùng chức năng vẽ trực quan Bounding Box đổi màu, mũi tên hướng nhìn, xuất nhật ký CSV
+và chế độ tối ưu thời gian thực (Live Cam) với cache nhận diện theo IoU.
 """
 
 import csv
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
+import threading
 import time
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
@@ -52,9 +54,17 @@ class ClassroomConcentrationPipeline:
         "final_state",
     ]
 
-    def __init__(self, csv_log_path: Optional[Path] = None) -> None:
+    def __init__(
+        self,
+        csv_log_path: Optional[Path] = None,
+        db_path: Optional[Path] = None,
+    ) -> None:
         config.ensure_directories()
         self.csv_log_path = Path(csv_log_path) if csv_log_path is not None else config.CSV_LOG_PATH
+        self.db_path = (
+            Path(db_path) if db_path is not None else (config.MODELS_DIR / "enrolled_db.npz")
+        )
+        self._lock = threading.RLock()
 
         self.preprocessor = ImagePreprocessor()
         self.detector = FaceDetector()
@@ -62,13 +72,24 @@ class ClassroomConcentrationPipeline:
         self.head_pose = HeadPoseEstimator()
         self.evaluator = ConcentrationEvaluator()
 
-        # Trạng thái thống kê phiên làm việc
+        # Tự nạp lại dữ liệu sinh viên đã đăng ký từ lần chạy trước (nếu có)
+        if db_path is not None or csv_log_path is None:
+            try:
+                if hasattr(self.recognizer, "load_database"):
+                    self.recognizer.load_database(self.db_path)
+            except Exception:
+                pass
+
+        # Trạng thái thống kê phiên làm việc & bộ đệm tracking nhẹ cho Live Cam
         self.frame_counter: int = 0
         self.session_records: List[Dict[str, Any]] = []
         self.last_summary: Dict[str, Any] = asdict(
             self.evaluator.summarize_classroom([])
         )
         self.last_fps: float = 0.0
+        self._live_tracks: List[Dict[str, Any]] = []
+        self._next_guest_id: int = 1
+        self._last_live_csv_time: float = 0.0
 
     @staticmethod
     def _to_ascii_label(text: str) -> str:
@@ -88,40 +109,44 @@ class ClassroomConcentrationPipeline:
         Tiền xử lý ảnh đăng ký, trích vùng khuôn mặt lớn nhất (hoặc dùng toàn ảnh nếu
         ảnh đã cắt sát khuôn mặt), trích đặc trưng LBP 8x8 và huấn luyện lại SVM/KNN.
         """
-        prep = self.preprocessor.process(image_bgr)
-        detections = self.detector.detect(prep.enhanced)
+        with self._lock:
+            prep = self.preprocessor.process(image_bgr, compute_sobel=False)
+            detections = self.detector.detect(prep.enhanced, image_bgr=image_bgr)
 
-        if detections:
-            # Chọn khuôn mặt có diện tích lớn nhất làm mẫu đăng ký
-            best_face = max(detections, key=lambda d: d.bbox[2] * d.bbox[3])
-            face_roi = best_face.face_roi_gray
-            bbox = best_face.bbox
-            face_detected = True
-        else:
-            # Trường hợp ảnh thẻ/chân dung cắt sát khuôn mặt: dùng trực tiếp ảnh đã CLAHE
-            face_roi = prep.enhanced
-            h, w = prep.enhanced.shape[:2]
-            bbox = (0, 0, w, h)
-            face_detected = False
+            if detections:
+                # Chọn khuôn mặt có diện tích lớn nhất làm mẫu đăng ký
+                best_face = max(detections, key=lambda d: d.bbox[2] * d.bbox[3])
+                face_roi = best_face.face_roi_gray
+                bbox = best_face.bbox
+                face_detected = True
+            else:
+                # Trường hợp ảnh thẻ/chân dung cắt sát khuôn mặt: dùng trực tiếp ảnh đã CLAHE
+                face_roi = prep.enhanced
+                h, w = prep.enhanced.shape[:2]
+                bbox = (0, 0, w, h)
+                face_detected = False
 
-        sample_count = self.recognizer.add_student_sample(
-            student_id=student_id,
-            student_name=student_name,
-            face_roi_gray=face_roi,
-            retrain=True,
-        )
+            sample_count = self.recognizer.add_student_sample(
+                student_id=student_id,
+                student_name=student_name,
+                face_roi_gray=face_roi,
+                retrain=True,
+            )
+            if hasattr(self.recognizer, "save_database"):
+                self.recognizer.save_database(self.db_path)
+            self._live_tracks.clear()
 
-        return {
-            "status": "enrolled",
-            "student_id": student_id.strip(),
-            "student_name": (student_name.strip() or student_id.strip()),
-            "samples_for_student": sample_count,
-            "total_enrolled_students": self.recognizer.enrolled_count,
-            "total_samples": self.recognizer.total_samples,
-            "face_detected_by_haar": face_detected,
-            "bbox": list(bbox),
-            "lbp_feature_dim": self.recognizer.feature_dim,
-        }
+            return {
+                "status": "enrolled",
+                "student_id": student_id.strip(),
+                "student_name": (student_name.strip() or student_id.strip()),
+                "samples_for_student": sample_count,
+                "total_enrolled_students": self.recognizer.enrolled_count,
+                "total_samples": self.recognizer.total_samples,
+                "face_detected_by_haar": face_detected,
+                "bbox": list(bbox),
+                "lbp_feature_dim": self.recognizer.feature_dim,
+            }
 
     # === [SECTION 7.3]: VẼ TRỰC QUAN BOUNDING BOX ĐỔI MÀU VÀ MŨI TÊN HƯỚNG NHÌN ===
     def annotate_frame(
@@ -245,188 +270,278 @@ class ClassroomConcentrationPipeline:
 
         return target_path
 
-    # === [SECTION 7.5]: XỬ LÝ PHÂN TÍCH MỘT KHUNG HÌNH / ẢNH LỚP HỌC ===
+    # === [SECTION 7.5]: TRACKING NHẸ BẰNG IOU & PHÂN TÍCH KHUNG HÌNH ===
+    def _match_or_create_track(
+        self, bbox: Tuple[int, int, int, int], iou_threshold: float = 0.30
+    ) -> Dict[str, Any]:
+        """Khớp khuôn mặt với track gần nhất bằng IoU để giữ ổn định ID và cache nhận diện."""
+        best_track = None
+        best_iou = iou_threshold
+        for tr in self._live_tracks:
+            if tr.get("matched_frame") == self.frame_counter:
+                continue
+            iou = self.detector._compute_iou(bbox, tr["bbox"])
+            if iou >= best_iou:
+                best_iou = iou
+                best_track = tr
+
+        if best_track is None:
+            best_track = {
+                "track_id": self._next_guest_id,
+                "bbox": bbox,
+                "recog": None,
+                "last_recog_frame": -999,
+                "matched_frame": self.frame_counter,
+            }
+            self._next_guest_id += 1
+            self._live_tracks.append(best_track)
+        else:
+            best_track["bbox"] = bbox
+            best_track["matched_frame"] = self.frame_counter
+
+        return best_track
+
+    def analyze_live_frame(
+        self,
+        image_bgr: np.ndarray,
+        recognition_method: str = "auto",
+        classifier_mode: str = "hybrid",
+        recog_interval: int = 10,
+        log_interval_sec: float = 1.0,
+    ) -> Dict[str, Any]:
+        """Phân tích tối ưu cho khung hình Live Cam: tắt Sobel, cache nhận diện, ghi CSV định kỳ."""
+        now = time.monotonic()
+        should_save_csv = (now - self._last_live_csv_time) >= log_interval_sec
+        result = self.analyze_image(
+            image_bgr=image_bgr,
+            recognition_method=recognition_method,
+            classifier_mode=classifier_mode,
+            save_csv=should_save_csv,
+            compute_sobel=False,
+            use_track_cache=True,
+            recog_interval=recog_interval,
+        )
+        if should_save_csv and result["students"]:
+            self._last_live_csv_time = now
+        return result
+
     def analyze_image(
         self,
         image_bgr: np.ndarray,
         recognition_method: str = "auto",
         classifier_mode: str = "hybrid",
         save_csv: bool = True,
+        compute_sobel: bool = True,
+        use_track_cache: bool = False,
+        recog_interval: int = 10,
     ) -> Dict[str, Any]:
         """Chạy đầy đủ pipeline 5 module trên một ảnh BGR và trả về kết quả chi tiết."""
-        t_start = time.perf_counter()
-        self.frame_counter += 1
-        timestamp = datetime.now().isoformat(timespec="seconds")
+        with self._lock:
+            t_start = time.perf_counter()
+            self.frame_counter += 1
+            timestamp = datetime.now().isoformat(timespec="seconds")
 
-        # Bước 1: Tiền xử lý ảnh
-        prep = self.preprocessor.process(image_bgr)
+            # Bước 1: Tiền xử lý ảnh
+            prep = self.preprocessor.process(image_bgr, compute_sobel=compute_sobel)
 
-        # Bước 2: Phát hiện khuôn mặt + phân đoạn mắt Otsu + ước lượng 6 điểm mốc 2D
-        detections = self.detector.detect(prep.enhanced)
+            # Bước 2: Phát hiện khuôn mặt + phân đoạn mắt Otsu + ước lượng 6 điểm mốc 2D
+            detections = self.detector.detect(prep.enhanced, image_bgr=image_bgr)
 
-        student_items: List[Dict[str, Any]] = []
-        evaluations = []
-        display_names: List[str] = []
-        csv_records: List[Dict[str, Any]] = []
+            student_items: List[Dict[str, Any]] = []
+            evaluations = []
+            display_names: List[str] = []
+            csv_records: List[Dict[str, Any]] = []
 
-        for idx, det in enumerate(detections, start=1):
-            # Bước 3: Nhận diện khuôn mặt bằng LBP 8x8 + SVM / KNN / Chi-squared
-            recog = self.recognizer.recognize(det.face_roi_gray, method=recognition_method)
+            for idx, det in enumerate(detections, start=1):
+                # Bước 3: Nhận diện khuôn mặt (có hỗ trợ cache theo IoU cho Live Cam)
+                if use_track_cache:
+                    tr = self._match_or_create_track(det.bbox)
+                    need_recog = (
+                        tr["recog"] is None
+                        or (self.frame_counter - tr["last_recog_frame"]) >= recog_interval
+                    )
+                    if need_recog:
+                        tr["recog"] = self.recognizer.recognize(
+                            det.face_roi_gray, method=recognition_method
+                        )
+                        tr["last_recog_frame"] = self.frame_counter
+                    recog = tr["recog"]
+                    guest_label = f"GUEST_{tr['track_id']}"
+                else:
+                    recog = self.recognizer.recognize(det.face_roi_gray, method=recognition_method)
+                    guest_label = f"GUEST_{idx}"
 
-            # Bước 4: Ước lượng tư thế đầu 3D bằng Pinhole + solvePnP
-            pose = self.head_pose.estimate(det.landmarks_2d, image_bgr.shape)
+                # Bước 4: Ước lượng tư thế đầu 3D bằng Pinhole + solvePnP
+                pose = self.head_pose.estimate(det.landmarks_2d, image_bgr.shape)
 
-            # Khóa theo dõi cho cửa sổ trượt 5 khung hình
-            track_key = recog.student_id if recog.is_known else f"GUEST_{idx}"
-            display_name = (
-                f"{recog.student_id} - {recog.student_name}"
-                if recog.is_known
-                else f"Khách #{idx}"
-            )
+                # Khóa theo dõi cho cửa sổ trượt 5 khung hình
+                assert recog is not None
+                track_key = recog.student_id if recog.is_known else guest_label
+                display_name = (
+                    f"{recog.student_id} - {recog.student_name}"
+                    if recog.is_known
+                    else f"Khách #{idx}"
+                )
 
-            # Bước 5: Đánh giá điểm tập trung 0-100%, làm mượt 5 khung và phân lớp 4 trạng thái
-            eval_res = self.evaluator.evaluate_student(
-                student_key=track_key,
-                yaw=pose.yaw,
-                pitch=pose.pitch,
-                roll=pose.roll,
-                eye_open_score=det.eye_open_score,
-                classifier_mode=classifier_mode,
-            )
-            evaluations.append(eval_res)
-            display_names.append(display_name)
+                # Bước 5: Đánh giá điểm tập trung 0-100%, làm mượt 5 khung và phân lớp 4 trạng thái
+                eval_res = self.evaluator.evaluate_student(
+                    student_key=track_key,
+                    yaw=pose.yaw,
+                    pitch=pose.pitch,
+                    roll=pose.roll,
+                    eye_open_score=det.eye_open_score,
+                    classifier_mode=classifier_mode,
+                )
+                evaluations.append(eval_res)
+                display_names.append(display_name)
 
-            item = {
-                "index": idx,
-                "student_id": recog.student_id if recog.is_known else f"GUEST_{idx}",
-                "student_name": recog.student_name if recog.is_known else f"Chưa đăng ký #{idx}",
-                "is_known": recog.is_known,
-                "recognition_method": recog.method,
-                "recognition_confidence": round(recog.confidence, 4),
-                "recognition_distance": round(recog.distance, 4),
-                "orientation": det.orientation,
-                "bbox": list(det.bbox),
-                "landmarks_2d": [[round(float(px), 2), round(float(py), 2)] for px, py in det.landmarks_2d],
-                "nose_point_2d": [round(pose.nose_point_2d[0], 2), round(pose.nose_point_2d[1], 2)],
-                "gaze_end_2d": [round(pose.gaze_end_2d[0], 2), round(pose.gaze_end_2d[1], 2)],
-                "gaze_vector_2d": [round(pose.gaze_vector_2d[0], 4), round(pose.gaze_vector_2d[1], 4)],
-                "reprojection_error": round(pose.reprojection_error, 3),
-                "yaw": round(pose.yaw, 2),
-                "pitch": round(pose.pitch, 2),
-                "roll": round(pose.roll, 2),
-                "eye_open_score": round(det.eye_open_score, 3),
-                "raw_score": eval_res.raw_score,
-                "smoothed_score": eval_res.smoothed_score,
-                "window_count": eval_res.window_count,
-                "rule_state": eval_res.rule_state_label,
-                "svm_state": eval_res.svm_state_label,
-                "final_state_id": eval_res.final_state_id,
-                "final_state": eval_res.final_state_label,
-                "final_state_ascii": eval_res.final_state_ascii,
-                "color_bgr": list(eval_res.color_bgr),
-            }
-            student_items.append(item)
+                item = {
+                    "index": idx,
+                    "student_id": recog.student_id if recog.is_known else guest_label,
+                    "student_name": recog.student_name if recog.is_known else f"Chưa đăng ký #{idx}",
+                    "is_known": recog.is_known,
+                    "recognition_method": recog.method,
+                    "recognition_confidence": round(recog.confidence, 4),
+                    "recognition_distance": round(recog.distance, 4),
+                    "orientation": det.orientation,
+                    "bbox": list(det.bbox),
+                    "landmarks_2d": [
+                        [round(float(px), 2), round(float(py), 2)] for px, py in det.landmarks_2d
+                    ],
+                    "nose_point_2d": [round(pose.nose_point_2d[0], 2), round(pose.nose_point_2d[1], 2)],
+                    "gaze_end_2d": [round(pose.gaze_end_2d[0], 2), round(pose.gaze_end_2d[1], 2)],
+                    "gaze_vector_2d": [round(pose.gaze_vector_2d[0], 4), round(pose.gaze_vector_2d[1], 4)],
+                    "reprojection_error": round(pose.reprojection_error, 3),
+                    "yaw": round(pose.yaw, 2),
+                    "pitch": round(pose.pitch, 2),
+                    "roll": round(pose.roll, 2),
+                    "eye_open_score": round(det.eye_open_score, 3),
+                    "raw_score": eval_res.raw_score,
+                    "smoothed_score": eval_res.smoothed_score,
+                    "window_count": eval_res.window_count,
+                    "rule_state": eval_res.rule_state_label,
+                    "svm_state": eval_res.svm_state_label,
+                    "final_state_id": eval_res.final_state_id,
+                    "final_state": eval_res.final_state_label,
+                    "final_state_ascii": eval_res.final_state_ascii,
+                    "color_bgr": list(eval_res.color_bgr),
+                }
+                student_items.append(item)
 
-            csv_rec = {
-                "timestamp": timestamp,
+                csv_rec = {
+                    "timestamp": timestamp,
+                    "frame_id": self.frame_counter,
+                    "student_id": item["student_id"],
+                    "student_name": item["student_name"],
+                    "orientation": item["orientation"],
+                    "recognition_method": item["recognition_method"],
+                    "recognition_confidence": item["recognition_confidence"],
+                    "yaw": item["yaw"],
+                    "pitch": item["pitch"],
+                    "roll": item["roll"],
+                    "eye_open_score": item["eye_open_score"],
+                    "raw_score": item["raw_score"],
+                    "smoothed_score": item["smoothed_score"],
+                    "window_count": item["window_count"],
+                    "rule_state": item["rule_state"],
+                    "svm_state": item["svm_state"],
+                    "final_state": item["final_state"],
+                }
+                csv_records.append(csv_rec)
+
+            if use_track_cache:
+                self._live_tracks = [
+                    tr
+                    for tr in self._live_tracks
+                    if (self.frame_counter - tr["matched_frame"]) <= 15
+                ]
+
+            summary_obj = self.evaluator.summarize_classroom(evaluations, display_names)
+            summary_dict = asdict(summary_obj)
+
+            elapsed_sec = max(time.perf_counter() - t_start, 1e-6)
+            processing_ms = elapsed_sec * 1000.0
+            fps = 1.0 / elapsed_sec
+
+            annotated_image = self.annotate_frame(image_bgr, student_items, summary_dict, fps)
+
+            csv_written_path = str(self.csv_log_path)
+            if save_csv and csv_records:
+                csv_written_path = str(self.export_to_csv(csv_records))
+
+            self.session_records.extend(csv_records)
+            self.last_summary = summary_dict
+            self.last_fps = round(fps, 2)
+
+            return {
                 "frame_id": self.frame_counter,
-                "student_id": item["student_id"],
-                "student_name": item["student_name"],
-                "orientation": item["orientation"],
-                "recognition_method": item["recognition_method"],
-                "recognition_confidence": item["recognition_confidence"],
-                "yaw": item["yaw"],
-                "pitch": item["pitch"],
-                "roll": item["roll"],
-                "eye_open_score": item["eye_open_score"],
-                "raw_score": item["raw_score"],
-                "smoothed_score": item["smoothed_score"],
-                "window_count": item["window_count"],
-                "rule_state": item["rule_state"],
-                "svm_state": item["svm_state"],
-                "final_state": item["final_state"],
+                "timestamp": timestamp,
+                "annotated_image": annotated_image,
+                "students": student_items,
+                "classroom_summary": summary_dict,
+                "preprocessing_metrics": {
+                    "psnr_denoise_db": round(prep.psnr_denoise, 2),
+                    "contrast_before_rms": round(prep.contrast_before, 2),
+                    "contrast_after_rms": round(prep.contrast_after, 2),
+                },
+                "processing_time_ms": round(processing_ms, 2),
+                "fps": round(fps, 2),
+                "csv_log_path": csv_written_path,
             }
-            csv_records.append(csv_rec)
-
-        summary_obj = self.evaluator.summarize_classroom(evaluations, display_names)
-        summary_dict = asdict(summary_obj)
-
-        elapsed_sec = max(time.perf_counter() - t_start, 1e-6)
-        processing_ms = elapsed_sec * 1000.0
-        fps = 1.0 / elapsed_sec
-
-        annotated_image = self.annotate_frame(image_bgr, student_items, summary_dict, fps)
-
-        csv_written_path = str(self.csv_log_path)
-        if save_csv and csv_records:
-            csv_written_path = str(self.export_to_csv(csv_records))
-
-        self.session_records.extend(csv_records)
-        self.last_summary = summary_dict
-        self.last_fps = round(fps, 2)
-
-        return {
-            "frame_id": self.frame_counter,
-            "timestamp": timestamp,
-            "annotated_image": annotated_image,
-            "students": student_items,
-            "classroom_summary": summary_dict,
-            "preprocessing_metrics": {
-                "psnr_denoise_db": round(prep.psnr_denoise, 2),
-                "contrast_before_rms": round(prep.contrast_before, 2),
-                "contrast_after_rms": round(prep.contrast_after, 2),
-            },
-            "processing_time_ms": round(processing_ms, 2),
-            "fps": round(fps, 2),
-            "csv_log_path": csv_written_path,
-        }
 
     # === [SECTION 7.6]: THỐNG KÊ PHIÊN LÀM VIỆC VÀ ĐẶT LẠI HỆ THỐNG ===
     def get_stats(self) -> Dict[str, Any]:
         """Trả về thống kê tổng hợp từ đầu phiên làm việc."""
-        state_distribution = {label: 0 for label in config.STATE_LABELS.values()}
-        for rec in self.session_records:
-            st = rec.get("final_state", "")
-            if st in state_distribution:
-                state_distribution[st] += 1
+        with self._lock:
+            state_distribution = {label: 0 for label in config.STATE_LABELS.values()}
+            for rec in self.session_records:
+                st = rec.get("final_state", "")
+                if st in state_distribution:
+                    state_distribution[st] += 1
 
-        cumulative_avg = (
-            round(
-                float(np.mean([float(r["smoothed_score"]) for r in self.session_records])),
-                2,
+            cumulative_avg = (
+                round(
+                    float(np.mean([float(r["smoothed_score"]) for r in self.session_records])),
+                    2,
+                )
+                if self.session_records
+                else 0.0
             )
-            if self.session_records
-            else 0.0
-        )
 
-        return {
-            "enrolled_students": self.recognizer.list_enrolled_students(),
-            "enrolled_count": self.recognizer.enrolled_count,
-            "total_enrolled_samples": self.recognizer.total_samples,
-            "total_frames_analyzed": self.frame_counter,
-            "total_student_observations": len(self.session_records),
-            "cumulative_average_score": cumulative_avg,
-            "last_fps": self.last_fps,
-            "last_classroom_summary": self.last_summary,
-            "session_state_distribution": state_distribution,
-            "recent_records": self.session_records[-20:],
-            "csv_log_path": str(self.csv_log_path),
-        }
+            return {
+                "enrolled_students": self.recognizer.list_enrolled_students(),
+                "enrolled_count": self.recognizer.enrolled_count,
+                "total_enrolled_samples": self.recognizer.total_samples,
+                "total_frames_analyzed": self.frame_counter,
+                "total_student_observations": len(self.session_records),
+                "cumulative_average_score": cumulative_avg,
+                "last_fps": self.last_fps,
+                "last_classroom_summary": self.last_summary,
+                "session_state_distribution": state_distribution,
+                "recent_records": self.session_records[-20:],
+                "csv_log_path": str(self.csv_log_path),
+            }
 
     def reset_session(self, clear_enrolled: bool = False) -> Dict[str, Any]:
         """Đặt lại lịch sử phân tích, cửa sổ trượt 5 khung hình và tùy chọn xóa SV đã đăng ký."""
-        self.frame_counter = 0
-        self.session_records.clear()
-        self.evaluator.reset_history()
-        self.last_summary = asdict(self.evaluator.summarize_classroom([]))
-        self.last_fps = 0.0
+        with self._lock:
+            self.frame_counter = 0
+            self.session_records.clear()
+            self.evaluator.reset_history()
+            self.last_summary = asdict(self.evaluator.summarize_classroom([]))
+            self.last_fps = 0.0
+            self._live_tracks.clear()
+            self._next_guest_id = 1
+            self._last_live_csv_time = 0.0
 
-        if clear_enrolled:
-            self.recognizer.clear()
+            if clear_enrolled:
+                self.recognizer.clear()
+                if hasattr(self.recognizer, "save_database"):
+                    self.recognizer.save_database(self.db_path)
 
-        return {
-            "status": "reset_ok",
-            "cleared_enrolled_students": clear_enrolled,
-            "remaining_enrolled_count": self.recognizer.enrolled_count,
-            "total_frames_analyzed": self.frame_counter,
-        }
+            return {
+                "status": "reset_ok",
+                "cleared_enrolled_students": clear_enrolled,
+                "remaining_enrolled_count": self.recognizer.enrolled_count,
+                "total_frames_analyzed": self.frame_counter,
+            }

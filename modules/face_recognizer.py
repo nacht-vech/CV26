@@ -9,7 +9,8 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 import cv2
 import numpy as np
-
+import json
+from pathlib import Path
 import config
 
 
@@ -478,3 +479,46 @@ class FaceRecognizer:
             return self.predict_chi_squared(feature, apply_threshold=apply_threshold)
 
         raise ValueError(f"Phương pháp nhận diện không được hỗ trợ: {method}")
+    
+    def save_database(self, db_path: Path) -> None:
+        """Lưu danh sách sinh viên và vector đặc trưng LBP ra file nén .npz."""
+        db_path = Path(db_path)
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        meta = {
+            "student_names": self._student_names,
+            "student_id_to_label": self._student_id_to_label,
+        }
+        features_arr = (
+            np.vstack(self._features).astype(np.float32)
+            if self._features
+            else np.empty((0, self.feature_dim), dtype=np.float32)
+        )
+        labels_arr = np.array(self._labels, dtype=np.int32)
+        np.savez_compressed(
+            db_path,
+            features=features_arr,
+            labels=labels_arr,
+            meta_json=np.array(json.dumps(meta, ensure_ascii=False)),
+        )
+
+    def load_database(self, db_path: Path) -> bool:
+        """Nạp lại dữ liệu sinh viên từ file .npz và tự huấn luyện lại SVM/KNN."""
+        db_path = Path(db_path)
+        if not db_path.exists():
+            return False
+        with np.load(db_path, allow_pickle=False) as data:
+            meta = json.loads(str(data["meta_json"].item()))
+            features_arr = data["features"]
+            labels_arr = data["labels"]
+
+        self.clear()
+        self._student_names = dict(meta.get("student_names", {}))
+        self._student_id_to_label = {
+            k: int(v) for k, v in meta.get("student_id_to_label", {}).items()
+        }
+        self._label_to_student_id = {v: k for k, v in self._student_id_to_label.items()}
+        self._features = [row.astype(np.float32) for row in features_arr]
+        self._labels = [int(v) for v in labels_arr]
+        if self._features:
+            self.train()
+        return True
