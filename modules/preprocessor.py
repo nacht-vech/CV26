@@ -110,12 +110,17 @@ class ImagePreprocessor:
         return float(np.std(gray.astype(np.float64)))
 
     # === [SECTION 2.8]: QUY TRÌNH TIỀN XỬ LÝ TỔNG HỢP ===
-    def process(self, image: np.ndarray) -> PreprocessResult:
-        """Chạy đầy đủ chuỗi: Grayscale -> Gaussian Blur 5x5 -> CLAHE -> Sobel."""
+    def process(self, image: np.ndarray, compute_sobel: bool = True) -> PreprocessResult:
+        """Chạy chuỗi: Grayscale -> Gaussian Blur 5x5 -> CLAHE -> (tùy chọn) Sobel."""
         gray = self.to_grayscale(image)
         blurred = self.apply_gaussian_blur(gray)
         enhanced = self.apply_clahe(blurred)
-        sobel_x, sobel_y, sobel_magnitude = self.compute_sobel(enhanced)
+
+        if compute_sobel:
+            sobel_x, sobel_y, sobel_magnitude = self.compute_sobel(enhanced)
+        else:
+            empty = np.empty((0, 0), dtype=np.uint8)
+            sobel_x, sobel_y, sobel_magnitude = empty, empty, empty
 
         psnr_denoise = self.compute_psnr(gray, blurred)
         contrast_before = self.compute_contrast_rms(gray)

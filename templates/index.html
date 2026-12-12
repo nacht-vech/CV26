@@ -384,6 +384,25 @@
             flex-wrap: wrap;
             gap: 16px;
         }
+        .live-badge {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;
+            background: rgba(148, 163, 184, 0.16); color: #cbd5e1; border: 1px solid var(--border-color);
+        }
+        .live-badge.active { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border-color: rgba(239, 68, 68, 0.55); }
+        .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; }
+        .live-badge.active .live-dot { background: #ef4444; animation: pulse 1.2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+        .mode-tabs { display: inline-flex; background: #0f172a; border: 1px solid var(--border-color); border-radius: 8px; padding: 3px; gap: 4px; }
+        .tab-btn { background: transparent; color: var(--text-secondary); border: none; padding: 6px 12px; border-radius: 6px; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+        .tab-btn.active { background: var(--accent-blue); color: #ffffff; }
+
+        .form-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-cyan { background: linear-gradient(135deg, #0891b2, #2563eb); color: #ffffff; width: 100%; margin-top: 8px; }
+        .btn-group { display: flex; gap: 10px; }
+        .hidden { display: none !important; }
     </style>
 </head>
 <body>
@@ -400,6 +419,7 @@
                 <span class="dot"></span>
                 <span id="healthText">Đang kiểm tra kết nối...</span>
             </span>
+            <button class="btn btn-outline" type="button" onclick="exportCsv()">Tải nhật ký CSV</button
             <button class="btn btn-outline" type="button" onclick="loadStats()">Làm mới thống kê</button>
             <button class="btn btn-danger" type="button" onclick="resetSession(false)">Đặt lại phiên</button>
         </div>
@@ -437,7 +457,10 @@
             <form id="enrollForm">
                 <div class="form-group">
                     <label for="studentId">Mã số sinh viên (MSSV)</label>
-                    <input class="form-control" type="text" id="studentId" name="student_id" placeholder="VD: SV2026001" required />
+                    <input class="form-control" type="text" id="studentId" name="student_id" placeholder="VD: SV2026001"/>
+                    <button class="btn btn-cyan" type="button" id="enrollLiveBtn" onclick="enrollFromLiveCamera()">
+                    Chụp nhanh từ Live Camera (3 mẫu)
+                    </button>
                 </div>
                 <div class="form-group">
                     <label for="studentName">Họ và tên sinh viên</label>
@@ -464,17 +487,38 @@
         <!-- === [SECTION 9.4]: BIỂU MẪU PHÂN TÍCH ẢNH LỚP HỌC (POST /api/analyze) === -->
         <section class="card">
             <div class="card-title">
-                <span>2. Phân tích ảnh lớp học &amp; Ước lượng hướng nhìn</span>
-            </div>
-            <form id="analyzeForm">
-                <div class="form-group">
-                    <label for="analyzeFile">Chọn ảnh chụp lớp học hoặc sinh viên</label>
-                    <input class="form-control" type="file" id="analyzeFile" name="file" accept="image/*" required />
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <span>2. Giám sát &amp; Đánh giá tập trung</span>
+                    <span class="live-badge" id="liveBadge">
+                        <span class="live-dot"></span>
+                        <span id="liveBadgeText">CAMERA TẮT</span>
+                    </span>
                 </div>
-                <div class="form-row">
+                <div class="mode-tabs">
+                    <button type="button" class="tab-btn active" id="tabLive" onclick="switchMode('live')">Live Camera</button>
+                    <button type="button" class="tab-btn" id="tabImage" onclick="switchMode('image')">Ảnh tĩnh</button>
+                </div>
+            </div>
+
+            <!-- Chế độ 1: Live Camera -->
+            <div id="livePanel">
+                <div class="form-row-3">
                     <div class="form-group">
-                        <label for="recognitionMethod">Bộ nhận diện khuôn mặt (LBP 8×8)</label>
-                        <select class="form-control" id="recognitionMethod" name="recognition_method">
+                        <label for="cameraSelect">Nguồn Camera</label>
+                        <div style="display:flex; gap:6px;">
+                            <select class="form-control" id="cameraSelect" onchange="onCameraSelectChange()">
+                                <option value="0">Camera #0 (Mặc định)</option>
+                                <option value="__custom__">Nhập URL (RTSP / IP Webcam)...</option>
+                            </select>
+                            <button class="btn btn-outline" type="button" id="scanCamBtn" onclick="scanCameras()" style="padding:0 12px; white-space:nowrap;">
+                                Quét
+                            </button>
+                        </div>
+                        <input class="form-control hidden" type="text" id="cameraSource" value="0" placeholder="rtsp://... hoặc http://192.168.x.x:8080/video" style="margin-top:6px;" />
+                    </div>
+                    <div class="form-group">
+                        <label for="liveRecogMethod">Bộ nhận diện (LBP 8×8)</label>
+                        <select class="form-control" id="liveRecogMethod">
                             <option value="auto">Tự động (Ưu tiên SVM)</option>
                             <option value="svm">cv2.ml.SVM</option>
                             <option value="knn">cv2.ml.KNearest (KNN)</option>
@@ -482,23 +526,29 @@
                         </select>
                     </div>
                     <div class="form-group">
-                        <label for="classifierMode">Bộ phân lớp 4 trạng thái</label>
-                        <select class="form-control" id="classifierMode" name="classifier_mode">
+                        <label for="liveClsMode">Bộ phân lớp 4 trạng thái</label>
+                        <select class="form-control" id="liveClsMode">
                             <option value="hybrid">Kết hợp (Rule + RBF-SVM)</option>
                             <option value="rule">Luật chuyên gia (Rule-based)</option>
                             <option value="svm">Học máy (RBF-SVM)</option>
                         </select>
                     </div>
                 </div>
-                <button class="btn btn-primary" type="submit" id="analyzeBtn">Phân tích mức độ tập trung</button>
-                <div class="alert-box" id="analyzeAlert"></div>
-            </form>
-
-            <div class="preview-box">
-                <img id="resultImage" alt="Ảnh kết quả phân tích mức độ tập trung" />
-                <div class="preview-placeholder" id="previewPlaceholder">
-                    Ảnh kết quả phân tích (Bounding Box đổi màu + Mũi tên hướng nhìn 2D) sẽ hiển thị tại đây.
+                <div class="btn-group">
+                    <button class="btn btn-primary" type="button" id="startCamBtn" onclick="startCamera()">Bắt đầu Live Camera</button>
+                    <button class="btn btn-danger" type="button" id="stopCamBtn" onclick="stopCamera()" disabled style="min-width:150px;">Dừng Camera</button>
                 </div>
+                <div class="alert-box" id="liveAlert"></div>
+                <div class="preview-box">
+                    <img id="liveFeedImg" alt="Luồng video Live Camera" />
+                    <div class="preview-placeholder" id="livePlaceholder">
+                        Nhấn <strong>Bắt đầu Live Camera</strong> để mở webcam và đánh giá theo thời gian thực.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chế độ 2: Ảnh tĩnh -->
+            <div id="imagePanel" class="hidden">
             </div>
 
             <div class="distribution-bar" id="stateDistribution">
@@ -570,12 +620,18 @@
         return "state-0";
     }
 
+    let livePollTimer = null;
+
     async function checkHealth() {
         try {
             const res = await fetch("/api/health");
             const data = await res.json();
             document.getElementById("healthText").textContent =
                 `Sẵn sàng | OpenCV ${data.opencv_version} | LBP ${data.lbp_grid}`;
+            if (data.camera_running) {
+                setCameraUiState(true);
+                startLivePolling();
+            }
         } catch (err) {
             document.getElementById("healthText").textContent = "Mất kết nối API";
         }
@@ -749,9 +805,204 @@
         }
     }
 
+    function switchMode(mode) {
+        const isLive = mode === "live";
+        document.getElementById("livePanel").classList.toggle("hidden", !isLive);
+        document.getElementById("imagePanel").classList.toggle("hidden", isLive);
+        document.getElementById("tabLive").classList.toggle("active", isLive);
+        document.getElementById("tabImage").classList.toggle("active", !isLive);
+    }
+
+    function setCameraUiState(isRunning) {
+        document.getElementById("liveBadge").classList.toggle("active", isRunning);
+        document.getElementById("liveBadgeText").textContent = isRunning ? "ĐANG LIVE" : "CAMERA TẮT";
+        document.getElementById("startCamBtn").disabled = isRunning;
+        document.getElementById("stopCamBtn").disabled = !isRunning;
+
+        const imgEl = document.getElementById("liveFeedImg");
+        const placeholder = document.getElementById("livePlaceholder");
+        if (isRunning) {
+            imgEl.src = `/api/video_feed?t=${Date.now()}`;
+            imgEl.style.display = "block";
+            placeholder.style.display = "none";
+        } else {
+            imgEl.removeAttribute("src");
+            imgEl.style.display = "none";
+            placeholder.style.display = "block";
+        }
+    }
+
+    function renderLiveFrameData(data) {
+        if (!data || !data.classroom_summary) return;
+        const summary = data.classroom_summary;
+        const counts = summary.state_counts || {};
+        document.getElementById("stateDistribution").innerHTML = `
+            <span class="state-pill state-3">Tập trung cao: ${counts["Tập trung cao"] ?? 0}</span>
+            <span class="state-pill state-2">Tập trung: ${counts["Tập trung"] ?? 0}</span>
+            <span class="state-pill state-1">Mất tập trung: ${counts["Mất tập trung"] ?? 0}</span>
+            <span class="state-pill state-0">Gục đầu/Buồn ngủ: ${counts["Gục đầu/Buồn ngủ"] ?? 0}</span>
+        `;
+        const prep = data.preprocessing_metrics || {};
+        document.getElementById("analyzeMeta").innerHTML = `
+            <span>PSNR lọc nhiễu: <strong>${prep.psnr_denoise_db ?? "--"} dB</strong></span>
+            <span>Tương phản CLAHE: <strong>${prep.contrast_before_rms ?? "--"} &rarr; ${prep.contrast_after_rms ?? "--"}</strong></span>
+            <span>Thời gian xử lý: <strong>${data.processing_time_ms ?? "--"} ms (${data.fps ?? "--"} FPS)</strong></span>
+            <span>CSV: <strong>${data.csv_log_path ?? "--"}</strong></span>
+        `;
+        document.getElementById("statFrames").textContent = data.frame_id ?? 0;
+        document.getElementById("statFps").textContent = `Tốc độ gần nhất: ${data.fps ?? 0} FPS`;
+        document.getElementById("statAvgScore").textContent = `${(summary.average_score ?? 0).toFixed(1)}%`;
+        document.getElementById("statOverallStatus").textContent = summary.overall_status || "Chưa có dữ liệu";
+        document.getElementById("statFocusedRatio").textContent = `${(summary.focused_ratio ?? 0).toFixed(1)}%`;
+        document.getElementById("statAlerts").textContent = `Cảnh báo: ${(summary.alert_students || []).length} sinh viên`;
+
+        const tbody = document.getElementById("studentTableBody");
+        if (!data.students || data.students.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="13" style="text-align:center;color:#fdba74;padding:20px;">Không phát hiện khuôn mặt nào trong khung hình hiện tại.</td></tr>`;
+            return;
+        }
+        tbody.innerHTML = data.students.map((st) => `
+            <tr>
+                <td>${st.index}</td>
+                <td><strong>${st.student_id}</strong><br/><span style="color:var(--text-secondary);font-size:0.8rem;">${st.student_name}</span></td>
+                <td>${st.recognition_method} (${(st.recognition_confidence * 100).toFixed(1)}%)</td>
+                <td>${st.orientation}</td>
+                <td>${st.yaw.toFixed(1)}°</td>
+                <td>${st.pitch.toFixed(1)}°</td>
+                <td>${st.roll.toFixed(1)}°</td>
+                <td>${st.eye_open_score.toFixed(2)}</td>
+                <td>${st.raw_score.toFixed(1)}%</td>
+                <td class="score-badge">${st.smoothed_score.toFixed(1)}% <span style="color:var(--text-secondary);font-size:0.75rem;">(n=${st.window_count})</span></td>
+                <td>${st.rule_state}</td>
+                <td>${st.svm_state}</td>
+                <td><span class="state-pill ${stateClassName(st.final_state_id)}">${st.final_state}</span></td>
+            </tr>`).join("");
+    }
+
+    function startLivePolling() {
+        stopLivePolling();
+        livePollTimer = setInterval(async () => {
+            try {
+                const res = await fetch("/api/camera/status");
+                const st = await res.json();
+                if (!st.running) { setCameraUiState(false); stopLivePolling(); return; }
+                if (st.latest && st.latest.frame_id) renderLiveFrameData(st.latest);
+            } catch (err) { console.error(err); }
+        }, 500);
+    }
+
+    function stopLivePolling() {
+        if (livePollTimer !== null) { clearInterval(livePollTimer); livePollTimer = null; }
+    }
+
+    async function startCamera() {
+        const btn = document.getElementById("startCamBtn");
+        btn.disabled = true; btn.textContent = "Đang khởi động camera...";
+        try {
+            const fd = new FormData();
+            fd.append("source", document.getElementById("cameraSource").value.trim() || "0");
+            fd.append("recognition_method", document.getElementById("liveRecogMethod").value);
+            fd.append("classifier_mode", document.getElementById("liveClsMode").value);
+            const res = await fetch("/api/camera/start", { method: "POST", body: fd });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || "Không thể bật Live Camera.");
+            setCameraUiState(true);
+            startLivePolling();
+            showAlert("liveAlert", `Đã bật Live Camera (nguồn: ${data.source}).`, true);
+        } catch (err) {
+            setCameraUiState(false);
+            showAlert("liveAlert", err.message, false);
+        } finally {
+            btn.textContent = "Bắt đầu Live Camera";
+        }
+    }
+
+    async function stopCamera() {
+        try { await fetch("/api/camera/stop", { method: "POST" }); }
+        finally { stopLivePolling(); setCameraUiState(false); showAlert("liveAlert", "Đã dừng Live Camera.", true); await loadStats(); }
+    }
+
+    async function enrollFromLiveCamera() {
+        const studentId = document.getElementById("studentId").value.trim();
+        const studentName = document.getElementById("studentName").value.trim();
+        if (!studentId || !studentName) {
+            showAlert("enrollAlert", "Vui lòng nhập đầy đủ MSSV và Họ tên trước khi chụp.", false);
+            return;
+        }
+        const btn = document.getElementById("enrollLiveBtn");
+        btn.disabled = true; btn.textContent = "Đang chụp 3 mẫu từ camera...";
+        try {
+            const fd = new FormData();
+            fd.append("student_id", studentId);
+            fd.append("student_name", studentName);
+            fd.append("num_samples", "3");
+            const res = await fetch("/api/enroll_live", { method: "POST", body: fd });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || "Chụp đăng ký thất bại.");
+            showAlert("enrollAlert", `Đã chụp ${data.captured_frames} mẫu cho ${data.student_id} - ${data.student_name} (Tổng: ${data.samples_for_student} mẫu).`, true);
+            document.getElementById("enrollForm").reset();
+            await loadStats();
+        } catch (err) {
+            showAlert("enrollAlert", err.message, false);
+        } finally {
+            btn.disabled = false; btn.textContent = "Chụp nhanh từ Live Camera (3 mẫu)";
+        }
+    }
+
+    function exportCsv() {
+        window.location.href = "/api/export-csv";
+    }
+
+    function onCameraSelectChange() {
+        const sel = document.getElementById("cameraSelect");
+        const input = document.getElementById("cameraSource");
+        const isCustom = sel.value === "__custom__";
+        input.classList.toggle("hidden", !isCustom);
+        if (!isCustom) {
+            input.value = sel.value;
+        } else {
+            input.value = "";
+            input.focus();
+        }
+    }
+
+    async function scanCameras() {
+        const btn = document.getElementById("scanCamBtn");
+        const sel = document.getElementById("cameraSelect");
+        btn.disabled = true;
+        btn.textContent = "Đang quét...";
+        try {
+            const res = await fetch("/api/camera/devices");
+            const data = await res.json();
+            const list = data.devices || [];
+            sel.innerHTML = "";
+            if (list.length === 0) {
+                sel.innerHTML = `<option value="0">Không thấy webcam (thử #0)</option>`;
+            } else {
+                list.forEach((d) => {
+                    const opt = document.createElement("option");
+                    opt.value = d.source;
+                    opt.textContent = d.label;
+                    sel.appendChild(opt);
+                });
+            }
+            const customOpt = document.createElement("option");
+            customOpt.value = "__custom__";
+            customOpt.textContent = "Nhập URL (RTSP / IP Webcam)...";
+            sel.appendChild(customOpt);
+            onCameraSelectChange();
+        } catch (err) {
+            console.error("Lỗi quét camera:", err);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = "Quét";
+        }
+    }
+
     // Khởi tạo dữ liệu ngay khi mở trang
     checkHealth();
     loadStats();
+    scanCameras();
 </script>
 </body>
 </html>
