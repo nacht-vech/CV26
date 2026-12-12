@@ -4,3 +4,5 @@ __pycache__/
 *.pyo
 .vscode/
 .DS_Store
+data/logs/
+data/models/
