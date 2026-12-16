@@ -30,7 +30,6 @@ from modules import (
 )
 
 
-# === [SECTION 7.1]: KHỞI TẠO PIPELINE TỔNG HỢP 5 MODULE ===
 class ClassroomConcentrationPipeline:
     """Điều phối toàn bộ quy trình phân tích mức độ tập trung sinh viên trong lớp học."""
 
@@ -72,7 +71,6 @@ class ClassroomConcentrationPipeline:
         self.head_pose = HeadPoseEstimator()
         self.evaluator = ConcentrationEvaluator()
 
-        # Tự nạp lại dữ liệu sinh viên đã đăng ký từ lần chạy trước (nếu có)
         if db_path is not None or csv_log_path is None:
             try:
                 if hasattr(self.recognizer, "load_database"):
@@ -80,7 +78,6 @@ class ClassroomConcentrationPipeline:
             except Exception:
                 pass
 
-        # Trạng thái thống kê phiên làm việc & bộ đệm tracking nhẹ cho Live Cam
         self.frame_counter: int = 0
         self.session_records: List[Dict[str, Any]] = []
         self.last_summary: Dict[str, Any] = asdict(
@@ -98,7 +95,6 @@ class ClassroomConcentrationPipeline:
         normalized = unicodedata.normalize("NFKD", replaced)
         return normalized.encode("ascii", "ignore").decode("ascii")
 
-    # === [SECTION 7.2]: ĐĂNG KÝ SINH VIÊN VÀO HỆ THỐNG (ENROLLMENT) ===
     def enroll_student(
         self,
         student_id: str,
@@ -114,13 +110,11 @@ class ClassroomConcentrationPipeline:
             detections = self.detector.detect(prep.enhanced, image_bgr=image_bgr)
 
             if detections:
-                # Chọn khuôn mặt có diện tích lớn nhất làm mẫu đăng ký
                 best_face = max(detections, key=lambda d: d.bbox[2] * d.bbox[3])
                 face_roi = best_face.face_roi_gray
                 bbox = best_face.bbox
                 face_detected = True
             else:
-                # Trường hợp ảnh thẻ/chân dung cắt sát khuôn mặt: dùng trực tiếp ảnh đã CLAHE
                 face_roi = prep.enhanced
                 h, w = prep.enhanced.shape[:2]
                 bbox = (0, 0, w, h)
@@ -148,7 +142,6 @@ class ClassroomConcentrationPipeline:
                 "lbp_feature_dim": self.recognizer.feature_dim,
             }
 
-    # === [SECTION 7.3]: VẼ TRỰC QUAN BOUNDING BOX ĐỔI MÀU VÀ MŨI TÊN HƯỚNG NHÌN ===
     def annotate_frame(
         self,
         image_bgr: np.ndarray,
@@ -170,21 +163,17 @@ class ClassroomConcentrationPipeline:
             x, y, w, h = item["bbox"]
             color = tuple(int(c) for c in item["color_bgr"])
 
-            # 1. Vẽ Bounding Box đổi màu theo trạng thái tập trung
             cv2.rectangle(canvas, (x, y), (x + w, y + h), color, 2)
 
-            # Vẽ góc nhấn để tăng thẩm mỹ trực quan
             corner = max(10, min(w, h) // 5)
             cv2.line(canvas, (x, y), (x + corner, y), color, 4)
             cv2.line(canvas, (x, y), (x, y + corner), color, 4)
             cv2.line(canvas, (x + w, y), (x + w - corner, y), color, 4)
             cv2.line(canvas, (x + w, y), (x + w, y + corner), color, 4)
 
-            # 2. Vẽ 6 điểm mốc khuôn mặt 2D
             for px, py in item["landmarks_2d"]:
                 cv2.circle(canvas, (int(round(px)), int(round(py))), 3, (255, 255, 0), -1)
 
-            # 3. Vẽ mũi tên hướng nhìn từ đỉnh mũi
             nose_pt = (int(round(item["nose_point_2d"][0])), int(round(item["nose_point_2d"][1])))
             gaze_pt = (int(round(item["gaze_end_2d"][0])), int(round(item["gaze_end_2d"][1])))
             gaze_clamped = (
@@ -193,7 +182,6 @@ class ClassroomConcentrationPipeline:
             )
             cv2.arrowedLine(canvas, nose_pt, gaze_clamped, (0, 255, 255), 3, tipLength=0.25)
 
-            # 4. Vẽ nhãn tên sinh viên, điểm tập trung và trạng thái
             display_id = self._to_ascii_label(item["student_id"])
             state_ascii = item["final_state_ascii"]
             header_text = f"{display_id} | {item['smoothed_score']:.1f}% | {state_ascii}"
@@ -217,7 +205,6 @@ class ClassroomConcentrationPipeline:
                 cv2.LINE_AA,
             )
 
-            # Hiển thị 3 góc Euler + điểm mắt ở cạnh dưới Bounding Box
             footer_y = min(img_h - 6, y + h + 18)
             cv2.putText(
                 canvas,
@@ -230,7 +217,6 @@ class ClassroomConcentrationPipeline:
                 cv2.LINE_AA,
             )
 
-        # 5. Vẽ thanh tổng quan lớp học ở góc trên-trái
         banner_text = (
             f"SV: {summary['total_students']} | "
             f"TB Tap trung: {summary['average_score']:.1f}% | "
@@ -249,7 +235,6 @@ class ClassroomConcentrationPipeline:
         )
         return canvas
 
-    # === [SECTION 7.4]: XUẤT NHẬT KÝ PHÂN TÍCH RA TỆP CSV ===
     def export_to_csv(
         self,
         records: List[Dict[str, Any]],
@@ -270,7 +255,6 @@ class ClassroomConcentrationPipeline:
 
         return target_path
 
-    # === [SECTION 7.5]: TRACKING NHẸ BẰNG IOU & PHÂN TÍCH KHUNG HÌNH ===
     def _match_or_create_track(
         self, bbox: Tuple[int, int, int, int], iou_threshold: float = 0.30
     ) -> Dict[str, Any]:
@@ -341,10 +325,8 @@ class ClassroomConcentrationPipeline:
             self.frame_counter += 1
             timestamp = datetime.now().isoformat(timespec="seconds")
 
-            # Bước 1: Tiền xử lý ảnh
             prep = self.preprocessor.process(image_bgr, compute_sobel=compute_sobel)
 
-            # Bước 2: Phát hiện khuôn mặt + phân đoạn mắt Otsu + ước lượng 6 điểm mốc 2D
             detections = self.detector.detect(prep.enhanced, image_bgr=image_bgr)
 
             student_items: List[Dict[str, Any]] = []
@@ -353,7 +335,6 @@ class ClassroomConcentrationPipeline:
             csv_records: List[Dict[str, Any]] = []
 
             for idx, det in enumerate(detections, start=1):
-                # Bước 3: Nhận diện khuôn mặt (có hỗ trợ cache theo IoU cho Live Cam)
                 if use_track_cache:
                     tr = self._match_or_create_track(det.bbox)
                     need_recog = (
@@ -371,10 +352,8 @@ class ClassroomConcentrationPipeline:
                     recog = self.recognizer.recognize(det.face_roi_gray, method=recognition_method)
                     guest_label = f"GUEST_{idx}"
 
-                # Bước 4: Ước lượng tư thế đầu 3D bằng Pinhole + solvePnP
                 pose = self.head_pose.estimate(det.landmarks_2d, image_bgr.shape)
 
-                # Khóa theo dõi cho cửa sổ trượt 5 khung hình
                 assert recog is not None
                 track_key = recog.student_id if recog.is_known else guest_label
                 display_name = (
@@ -383,7 +362,6 @@ class ClassroomConcentrationPipeline:
                     else f"Khách #{idx}"
                 )
 
-                # Bước 5: Đánh giá điểm tập trung 0-100%, làm mượt 5 khung và phân lớp 4 trạng thái
                 eval_res = self.evaluator.evaluate_student(
                     student_key=track_key,
                     yaw=pose.yaw,
@@ -489,7 +467,6 @@ class ClassroomConcentrationPipeline:
                 "csv_log_path": csv_written_path,
             }
 
-    # === [SECTION 7.6]: THỐNG KÊ PHIÊN LÀM VIỆC VÀ ĐẶT LẠI HỆ THỐNG ===
     def get_stats(self) -> Dict[str, Any]:
         """Trả về thống kê tổng hợp từ đầu phiên làm việc."""
         with self._lock:

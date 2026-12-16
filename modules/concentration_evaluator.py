@@ -16,7 +16,6 @@ import numpy as np
 import config
 
 
-# === [SECTION 6.1]: ĐỊNH NGHĨA CẤU TRÚC KẾT QUẢ ĐÁNH GIÁ VÀ TỔNG HỢP LỚP HỌC ===
 @dataclass
 class StudentEvaluation:
     """Kết quả đánh giá mức độ tập trung của một sinh viên tại một khung hình."""
@@ -48,7 +47,6 @@ class ClassroomSummary:
     overall_status: str = "Chưa phát hiện sinh viên"
 
 
-# === [SECTION 6.2]: KHỞI TẠO BỘ ĐÁNH GIÁ TẬP TRUNG VÀ HUẤN LUYỆN RBF-SVM ===
 class ConcentrationEvaluator:
     """Đánh giá điểm tập trung 0-100%, làm mượt 5 khung hình và phân lớp 4 trạng thái."""
 
@@ -65,7 +63,6 @@ class ConcentrationEvaluator:
             X_train, y_train = self.generate_synthetic_dataset(samples_per_class=120, seed=42)
             self.train_rbf_svm(X_train, y_train)
 
-    # === [SECTION 6.3]: TÍNH ĐIỂM TẬP TRUNG THÔ (0 - 100%) ===
     @staticmethod
     def compute_raw_score(
         yaw: float, pitch: float, roll: float, eye_open_score: float
@@ -79,7 +76,6 @@ class ConcentrationEvaluator:
         pitch_f = float(pitch)
         eye_f = float(np.clip(eye_open_score, 0.0, 1.0))
 
-        # 1. Điểm thành phần góc ngang Yaw (nhìn thẳng bảng đạt điểm tối đa)
         if abs_yaw <= config.YAW_HIGH_FOCUS:
             s_yaw = 100.0 - (abs_yaw / config.YAW_HIGH_FOCUS) * 10.0
         elif abs_yaw < config.YAW_MAX_PENALTY:
@@ -89,7 +85,6 @@ class ConcentrationEvaluator:
         else:
             s_yaw = 0.0
 
-        # 2. Điểm thành phần góc dọc Pitch (phạt nặng hơn khi cúi sâu gục đầu)
         if pitch_f < 0.0:
             abs_p = abs(pitch_f)
             if abs_p <= config.PITCH_HIGH_FOCUS:
@@ -110,7 +105,6 @@ class ConcentrationEvaluator:
             else:
                 s_pitch = 0.0
 
-        # 3. Điểm thành phần góc nghiêng Roll
         if abs_roll <= config.ROLL_HIGH_FOCUS:
             s_roll = 100.0 - (abs_roll / config.ROLL_HIGH_FOCUS) * 10.0
         elif abs_roll < config.ROLL_MAX_PENALTY:
@@ -120,7 +114,6 @@ class ConcentrationEvaluator:
         else:
             s_roll = 0.0
 
-        # 4. Điểm thành phần mở mắt Otsu
         s_eye = eye_f * 100.0
 
         score = (
@@ -130,7 +123,6 @@ class ConcentrationEvaluator:
             + config.WEIGHT_EYE * s_eye
         )
 
-        # Phạt bổ sung cho trường hợp buồn ngủ/gục đầu rõ rệt để điểm đồng nhất với trạng thái
         if pitch_f <= config.PITCH_DROWSY_DOWN and eye_f < 0.45:
             score = min(score, 32.0)
         elif eye_f < config.EYE_DROWSY_THRESHOLD:
@@ -138,7 +130,6 @@ class ConcentrationEvaluator:
 
         return float(np.clip(score, 0.0, 100.0))
 
-    # === [SECTION 6.4]: LÀM MƯỢT CỬA SỔ TRƯỢT 5 KHUNG HÌNH (SLIDING WINDOW) ===
     def smooth_score(self, student_key: str, raw_score: float) -> Tuple[float, int]:
         """Lưu điểm vào hàng đợi tối đa 5 khung hình gần nhất và trả về trung bình trượt."""
         if student_key not in self._score_windows:
@@ -151,7 +142,6 @@ class ConcentrationEvaluator:
         """Xóa toàn bộ bộ đệm cửa sổ trượt của các sinh viên."""
         self._score_windows.clear()
 
-    # === [SECTION 6.5]: PHÂN LỚP 4 TRẠNG THÁI BẰNG RULE-BASED ===
     @staticmethod
     def classify_rule_based(
         yaw: float, pitch: float, roll: float, eye_open_score: float, score: float
@@ -169,7 +159,6 @@ class ConcentrationEvaluator:
         eye_f = float(eye_open_score)
         score_f = float(score)
 
-        # Lớp 0: Gục đầu / Buồn ngủ
         if (
             pitch_f <= config.PITCH_DROWSY_DOWN
             or eye_f < config.EYE_DROWSY_THRESHOLD
@@ -177,7 +166,6 @@ class ConcentrationEvaluator:
         ):
             return 0, config.STATE_LABELS[0]
 
-        # Lớp 1: Mất tập trung (quay ngang mạnh, ngước cao, nghiêng đầu lớn hoặc điểm < 60)
         if (
             abs_yaw > config.YAW_FOCUS
             or pitch_f > config.PITCH_DISTRACTED_UP
@@ -186,7 +174,6 @@ class ConcentrationEvaluator:
         ):
             return 1, config.STATE_LABELS[1]
 
-        # Lớp 3: Tập trung cao
         if (
             score_f >= config.SCORE_HIGH_FOCUS
             and abs_yaw <= config.YAW_HIGH_FOCUS
@@ -195,10 +182,8 @@ class ConcentrationEvaluator:
         ):
             return 3, config.STATE_LABELS[3]
 
-        # Lớp 2: Tập trung
         return 2, config.STATE_LABELS[2]
 
-    # === [SECTION 6.6]: PHÂN LỚP 4 TRẠNG THÁI BẰNG RBF-SVM (CV2.ML.SVM) ===
     @staticmethod
     def build_feature_vector(
         yaw: float, pitch: float, roll: float, eye_open_score: float, score: float
@@ -226,7 +211,6 @@ class ConcentrationEvaluator:
         features: List[np.ndarray] = []
         labels: List[int] = []
 
-        # Lớp 0: Gục đầu / Buồn ngủ (pitch âm sâu hoặc mắt nhắm)
         for i in range(samples_per_class):
             if i % 2 == 0:
                 yaw = rng.uniform(-20.0, 20.0)
@@ -242,7 +226,6 @@ class ConcentrationEvaluator:
             features.append(cls.build_feature_vector(yaw, pitch, roll, eye, score))
             labels.append(0)
 
-        # Lớp 1: Mất tập trung (quay trái/phải lớn hoặc ngước cao, mắt vẫn mở)
         for i in range(samples_per_class):
             if i % 3 != 2:
                 sign = 1.0 if rng.random() > 0.5 else -1.0
@@ -258,14 +241,12 @@ class ConcentrationEvaluator:
             features.append(cls.build_feature_vector(yaw, pitch, roll, eye, score))
             labels.append(1)
 
-        # Lớp 2: Tập trung (góc quay/nghiêng vừa phải, mắt mở trung bình-tốt)
         for _ in range(samples_per_class):
             yaw = rng.choice([-1.0, 1.0]) * rng.uniform(12.5, 21.0)
             pitch = rng.uniform(-18.0, 18.0)
             roll = rng.uniform(-16.0, 16.0)
             eye = rng.uniform(0.50, 0.85)
             score = cls.compute_raw_score(yaw, pitch, roll, eye)
-            # Giữ mẫu nằm trong vùng tập trung vừa (60..80)
             if score < config.SCORE_FOCUS:
                 yaw *= 0.75
                 eye = max(eye, 0.65)
@@ -273,7 +254,6 @@ class ConcentrationEvaluator:
             features.append(cls.build_feature_vector(yaw, pitch, roll, eye, score))
             labels.append(2)
 
-        # Lớp 3: Tập trung cao (nhìn thẳng, đầu cân bằng, mắt mở rõ)
         for _ in range(samples_per_class):
             yaw = rng.uniform(-10.5, 10.5)
             pitch = rng.uniform(-9.0, 9.0)
@@ -314,7 +294,6 @@ class ConcentrationEvaluator:
         _, preds = self._rbf_svm.predict(X.astype(np.float32))
         return preds.ravel().astype(np.int32)
 
-    # === [SECTION 6.7]: ĐÁNH GIÁ MỘT SINH VIÊN VÀ TỔNG HỢP LỚP HỌC ===
     def evaluate_student(
         self,
         student_key: str,
@@ -347,8 +326,6 @@ class ConcentrationEvaluator:
         elif mode == "svm":
             final_id = svm_id
         else:
-            # Chế độ hybrid: ưu tiên cảnh báo an toàn nếu Rule phát hiện gục đầu/mất tập trung rõ,
-            # ngược lại dùng RBF-SVM giúp ranh giới quyết định mềm mại hơn
             if rule_id == 0:
                 final_id = 0
             else:

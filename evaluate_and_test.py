@@ -19,12 +19,10 @@ from pipeline import ClassroomConcentrationPipeline
 from app import app
 
 
-# Đảm bảo xuất tiếng Việt UTF-8 mượt mà trên terminal Windows
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
-# === [SECTION 10.1]: HÀM TẠO DỮ LIỆU TỔNG HỢP VÀ CHỈ SỐ ĐÁNH GIÁ ===
 def generate_synthetic_face_roi(
     subject_id: int,
     variant_seed: int,
@@ -42,7 +40,6 @@ def generate_synthetic_face_roi(
     base_tone = int(rng_sub.integers(125, 175))
     img = np.full((h, w), base_tone, dtype=np.float32)
 
-    # Tạo kết cấu da/gò má đặc thù cho mỗi sinh viên (LBP rất nhạy với micro-texture)
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     freq_x = float(rng_sub.uniform(0.06, 0.22))
     freq_y = float(rng_sub.uniform(0.06, 0.22))
@@ -50,7 +47,6 @@ def generate_synthetic_face_roi(
     texture = 18.0 * np.sin(xx * freq_x + phase) * np.cos(yy * freq_y - phase)
     img += texture
 
-    # Vẽ khuôn mặt hình oval
     face_rx = int(rng_sub.integers(38, 48))
     face_ry = int(rng_sub.integers(48, 56))
     dx = int(rng_var.integers(-3, 4))
@@ -60,12 +56,10 @@ def generate_synthetic_face_roi(
     canvas = np.clip(img, 0, 255).astype(np.uint8)
     cv2.ellipse(canvas, (cx, cy), (face_rx, face_ry), 0, 0, 360, int(base_tone + 15), -1)
 
-    # Tóc / trán đặc thù theo từng sinh viên
     hair_y = cy - face_ry + int(rng_sub.integers(8, 22))
     hair_tone = int(rng_sub.integers(25, 65))
     cv2.rectangle(canvas, (0, 0), (w, max(8, hair_y)), hair_tone, -1)
 
-    # Lông mày + Mắt
     eye_dx = int(rng_sub.integers(15, 23))
     eye_y = cy - int(rng_sub.integers(10, 18))
     eye_r = int(rng_sub.integers(5, 8))
@@ -89,7 +83,6 @@ def generate_synthetic_face_roi(
     cv2.circle(canvas, (cx - eye_dx, eye_y), max(2, eye_r // 2), 15, -1)
     cv2.circle(canvas, (cx + eye_dx, eye_y), max(2, eye_r // 2), 15, -1)
 
-    # Mũi
     nose_len = int(rng_sub.integers(14, 22))
     nose_w = int(rng_sub.integers(5, 10))
     pts_nose = np.array(
@@ -98,13 +91,11 @@ def generate_synthetic_face_roi(
     )
     cv2.polylines(canvas, [pts_nose], True, int(base_tone - 45), 2)
 
-    # Miệng + Cằm / Râu đặc thù
     mouth_y = cy + int(rng_sub.integers(18, 28))
     mouth_w = int(rng_sub.integers(12, 22))
     mouth_curve = int(rng_sub.integers(3, 8))
     cv2.ellipse(canvas, (cx, mouth_y), (mouth_w, mouth_curve), 0, 0, 180, 60, 2)
 
-    # Kính mắt cho một số sinh viên chẵn
     if subject_id % 2 == 0:
         cv2.rectangle(
             canvas,
@@ -122,7 +113,6 @@ def generate_synthetic_face_roi(
         )
         cv2.line(canvas, (cx - eye_dx + 11, eye_y), (cx + eye_dx - 11, eye_y), 40, 2)
 
-    # Biến thiên ánh sáng tuyến tính + nhiễu Gaussian mô phỏng điều kiện lớp học
     alpha = float(rng_var.uniform(0.85, 1.15))
     beta = float(rng_var.uniform(-16.0, 16.0))
     noise = rng_var.normal(0.0, 5.5, size=(h, w))
@@ -172,7 +162,6 @@ def compute_classification_metrics(
         recalls.append(rec)
         f1s.append(f1)
 
-        # ROC-AUC One-vs-Rest cho lớp c
         if score_matrix is not None and score_matrix.shape[1] == num_classes:
             y_bin = (y_t == c).astype(np.int32)
             scores_c = score_matrix[:, c]
@@ -198,7 +187,6 @@ def compute_classification_metrics(
     }
 
 
-# === [SECTION 10.2]: KIỂM THỬ TIỀN XỬ LÝ ẢNH (PSNR, CLAHE & SOBEL) ===
 def test_preprocessor() -> Dict[str, float]:
     print("\n" + "=" * 72)
     print("[TEST 1] TIỀN XỬ LÝ ẢNH: GRAYSCALE, GAUSSIAN 5x5 (PSNR), CLAHE & SOBEL")
@@ -207,7 +195,6 @@ def test_preprocessor() -> Dict[str, float]:
     prep = ImagePreprocessor()
     rng = np.random.default_rng(123)
 
-    # Ảnh sạch có tương phản thấp (mô phỏng lớp học thiếu sáng)
     clean_gray = np.zeros((240, 320), dtype=np.uint8)
     cv2.rectangle(clean_gray, (0, 0), (320, 240), 95, -1)
     cv2.circle(clean_gray, (160, 120), 65, 130, -1)
@@ -215,7 +202,6 @@ def test_preprocessor() -> Dict[str, float]:
     cv2.circle(clean_gray, (182, 105), 10, 75, -1)
     cv2.ellipse(clean_gray, (160, 145), (25, 10), 0, 0, 180, 78, 3)
 
-    # Thêm nhiễu Gaussian để đo cải thiện PSNR của bộ lọc Gaussian Blur 5x5
     noisy_gray = np.clip(
         clean_gray.astype(np.float32) + rng.normal(0.0, 14.0, size=clean_gray.shape),
         0,
@@ -251,7 +237,6 @@ def test_preprocessor() -> Dict[str, float]:
     }
 
 
-# === [SECTION 10.3]: KIỂM THỬ PHÂN ĐOẠN MẮT OTSU & 6 ĐIỂM MỐC 2D ===
 def test_face_detector_otsu_and_landmarks() -> Dict[str, float]:
     print("\n" + "=" * 72)
     print("[TEST 2] PHÁT HIỆN KHUÔN MẶT, OTSU EYE_OPEN_SCORE & 6 ĐIỂM MỐC 2D")
@@ -280,7 +265,6 @@ def test_face_detector_otsu_and_landmarks() -> Dict[str, float]:
     return {"eye_open": score_open, "eye_closed": score_closed}
 
 
-# === [SECTION 10.4]: KIỂM THỬ ƯỚC LƯỢNG TƯ THẾ ĐẦU SOLVEPNP (MAE & RMSE) ===
 def test_head_pose_solvepnp() -> Dict[str, float]:
     print("\n" + "=" * 72)
     print("[TEST 3] ƯỚC LƯỢNG TƯ THẾ ĐẦU PINHOLE + CV2.SOLVEPNP (MAE & RMSE)")
@@ -290,7 +274,6 @@ def test_head_pose_solvepnp() -> Dict[str, float]:
     rng = np.random.default_rng(2026)
     n_samples = 100
 
-    # Đánh giá trên cả tập chuẩn không nhiễu và tập có nhiễu điểm mốc 2D (sigma = 1.5 px)
     gt_yaws = rng.uniform(-45.0, 45.0, size=n_samples)
     gt_pitches = rng.uniform(-35.0, 35.0, size=n_samples)
     gt_rolls = rng.uniform(-25.0, 25.0, size=n_samples)
@@ -351,7 +334,6 @@ def test_head_pose_solvepnp() -> Dict[str, float]:
     }
 
 
-# === [SECTION 10.5]: KIỂM THỬ NHẬN DIỆN KHUÔN MẶT LBP 8x8 (SVM / KNN / CHI-SQUARED) ===
 def test_face_recognition_lbp() -> Dict[str, Dict[str, float]]:
     print("\n" + "=" * 72)
     print("[TEST 4] NHẬN DIỆN KHUÔN MẶT LBP 8x8: SVM vs KNN vs CHI-SQUARED")
@@ -375,7 +357,6 @@ def test_face_recognition_lbp() -> Dict[str, Dict[str, float]]:
     assert recognizer.train(), "Huấn luyện LBP+SVM/KNN thất bại!"
     assert recognizer.feature_dim == config.LBP_FEATURE_DIM
 
-    # Chuẩn bị tập kiểm thử độc lập
     test_images = []
     y_true = []
     for s_idx in range(num_students):
@@ -421,7 +402,6 @@ def test_face_recognition_lbp() -> Dict[str, Dict[str, float]]:
     return summary_metrics
 
 
-# === [SECTION 10.6]: KIỂM THỬ PHÂN LỚP 4 TRẠNG THÁI & CONFUSION MATRIX 4x4 ===
 def test_concentration_evaluator_and_confusion_matrix() -> Dict[str, object]:
     print("\n" + "=" * 72)
     print("[TEST 5] PHÂN LỚP 4 TRẠNG THÁI TẬP TRUNG (RULE-BASED & RBF-SVM) + CM 4x4")
@@ -429,7 +409,6 @@ def test_concentration_evaluator_and_confusion_matrix() -> Dict[str, object]:
 
     evaluator = ConcentrationEvaluator(window_size=5, auto_train_svm=True)
 
-    # 1. Kiểm thử làm mượt cửa sổ trượt 5 khung hình
     seq_scores = [90.0, 85.0, 80.0, 75.0, 70.0, 60.0]
     smoothed_last = 0.0
     win_cnt = 0
@@ -439,11 +418,9 @@ def test_concentration_evaluator_and_confusion_matrix() -> Dict[str, object]:
     assert win_cnt == 5 and abs(smoothed_last - expected_avg) < 1e-6
     print(f"  - Cửa sổ trượt 5 khung hình: TB 5 khung cuối = {smoothed_last:.2f} (Chuẩn={expected_avg:.2f})  [PASS]")
 
-    # 2. Tập kiểm thử cân bằng 4 lớp độc lập (seed khác tập huấn luyện)
     X_test, y_test = evaluator.generate_synthetic_dataset(samples_per_class=50, seed=999)
     y_pred_svm = evaluator.predict_rbf_svm_batch(X_test)
 
-    # Đánh giá Rule-based trên cùng tập kiểm thử (khôi phục góc từ vector chuẩn hóa)
     y_pred_rule = []
     for row in X_test:
         yaw_v = float(row[0]) * 60.0
@@ -489,7 +466,6 @@ def test_concentration_evaluator_and_confusion_matrix() -> Dict[str, object]:
     }
 
 
-# === [SECTION 10.7]: ĐO HIỆU NĂNG TỐC ĐỘ KHUNG HÌNH (FPS) VÀ XUẤT CSV ===
 def test_pipeline_fps_and_csv() -> Dict[str, float]:
     print("\n" + "=" * 72)
     print("[TEST 6] HIỆU NĂNG PIPELINE (FPS) & XUẤT NHẬT KÝ CSV")
@@ -499,16 +475,13 @@ def test_pipeline_fps_and_csv() -> Dict[str, float]:
         tmp_csv = Path(tmpdir) / "test_log.csv"
         pipe = ClassroomConcentrationPipeline(csv_log_path=tmp_csv)
 
-        # Tạo khung hình 640x480 giả lập lớp học
         frame = np.full((480, 640, 3), 185, dtype=np.uint8)
         face_patch = cv2.cvtColor(generate_synthetic_face_roi(0, 0, (140, 140)), cv2.COLOR_GRAY2BGR)
         frame[150:290, 250:390] = face_patch
 
-        # Đăng ký 1 sinh viên mẫu
         enroll_res = pipe.enroll_student("SV001", "Nguyễn Văn An", face_patch)
         assert enroll_res["total_enrolled_students"] == 1
 
-        # Đo tốc độ trung bình trên 10 khung hình
         n_runs = 10
         t0 = time.perf_counter()
         last_out = None
@@ -518,7 +491,6 @@ def test_pipeline_fps_and_csv() -> Dict[str, float]:
         avg_fps = n_runs / elapsed
         avg_ms = (elapsed / n_runs) * 1000.0
 
-        # Kiểm tra ghi CSV tường minh
         sample_rec = [
             {
                 "timestamp": "2026-12-12T08:00:00",
@@ -552,7 +524,6 @@ def test_pipeline_fps_and_csv() -> Dict[str, float]:
         return {"avg_ms": avg_ms, "avg_fps": avg_fps}
 
 
-# === [SECTION 10.8]: KIỂM THỬ TÍCH HỢP 6 ENDPOINT FASTAPI BẰNG TESTCLIENT ===
 def test_fastapi_endpoints() -> Dict[str, int]:
     print("\n" + "=" * 72)
     print("[TEST 7] KIỂM THỬ TÍCH HỢP 6 API FASTAPI BẰNG TESTCLIENT")
@@ -560,27 +531,23 @@ def test_fastapi_endpoints() -> Dict[str, int]:
 
     client = TestClient(app)
 
-    # Tạo ảnh JPEG hợp lệ trong bộ nhớ
     img1 = cv2.cvtColor(generate_synthetic_face_roi(1, 0, (160, 160)), cv2.COLOR_GRAY2BGR)
     img2 = cv2.cvtColor(generate_synthetic_face_roi(2, 0, (160, 160)), cv2.COLOR_GRAY2BGR)
     ok1, buf1 = cv2.imencode(".jpg", img1)
     ok2, buf2 = cv2.imencode(".jpg", img2)
     assert ok1 and ok2
 
-    # 1. GET /
     r_home = client.get("/")
     assert r_home.status_code == 200
     assert "Đánh giá" in r_home.text
     print(f"  1. GET  /            -> HTTP {r_home.status_code} (Dashboard tiếng Việt OK)")
 
-    # 2. GET /api/health
     r_health = client.get("/api/health")
     assert r_health.status_code == 200
     j_health = r_health.json()
     assert j_health["status"] == "ok" and j_health["lbp_grid"] == "8x8"
     print(f"  2. GET  /api/health  -> HTTP {r_health.status_code} (status={j_health['status']}, LBP={j_health['lbp_grid']})")
 
-    # 3. POST /api/enroll (đăng ký 2 sinh viên để kích hoạt cả SVM + KNN)
     r_enroll1 = client.post(
         "/api/enroll",
         data={"student_id": "SV202601", "student_name": "Trần Minh Quân"},
@@ -600,7 +567,6 @@ def test_fastapi_endpoints() -> Dict[str, int]:
         f"(total_enrolled_students={j_enroll['total_enrolled_students']})"
     )
 
-    # 4. POST /api/analyze
     r_analyze = client.post(
         "/api/analyze",
         data={"recognition_method": "auto", "classifier_mode": "hybrid", "save_csv": "false"},
@@ -615,7 +581,6 @@ def test_fastapi_endpoints() -> Dict[str, int]:
         f"(frame_id={j_analyze['frame_id']}, fps={j_analyze['fps']})"
     )
 
-    # 5. GET /api/stats
     r_stats = client.get("/api/stats")
     assert r_stats.status_code == 200
     j_stats = r_stats.json()
@@ -625,7 +590,6 @@ def test_fastapi_endpoints() -> Dict[str, int]:
         f"(enrolled={j_stats['enrolled_count']}, frames={j_stats['total_frames_analyzed']})"
     )
 
-    # 6. POST /api/reset
     r_reset = client.post("/api/reset?clear_enrolled=true")
     assert r_reset.status_code == 200
     j_reset = r_reset.json()
@@ -645,7 +609,6 @@ def test_fastapi_endpoints() -> Dict[str, int]:
     }
 
 
-# === [SECTION 10.9]: ĐIỂM CHẠY CHÍNH VÀ TỔNG HỢP BÁO CÁO ===
 def main() -> None:
     print("=" * 72)
     print("  CHẠY KIỂM THỬ & ĐÁNH GIÁ TOÀN DIỆN HỆ THỐNG ĐÁNH GIÁ TẬP TRUNG SV")

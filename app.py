@@ -31,7 +31,6 @@ import config
 from pipeline import ClassroomConcentrationPipeline
 
 
-# === [SECTION 8.1]: KHỞI TẠO ỨNG DỤNG FASTAPI, PIPELINE & LIVE CAMERA MANAGER ===
 app = FastAPI(
     title=config.APP_TITLE,
     version=config.APP_VERSION,
@@ -74,7 +73,6 @@ class LiveCameraManager:
         classifier_mode: str = "hybrid",
     ) -> Dict[str, Any]:
         self.stop()
-        # Dùng DirectShow trên Windows giúp mở webcam nhanh và ổn định hơn
         cap = (
             cv2.VideoCapture(source, cv2.CAP_DSHOW)
             if isinstance(source, int)
@@ -192,7 +190,6 @@ camera_manager = LiveCameraManager(pipeline)
 atexit.register(camera_manager.stop)
 
 
-# === [SECTION 8.2]: HÀM TIỆN ÍCH GIẢI MÃ ẢNH TẢI LÊN VÀ MÃ HÓA BASE64 ===
 def decode_upload_image(file_bytes: bytes) -> np.ndarray:
     """Giải mã luồng byte ảnh (JPEG/PNG/BMP) thành mảng OpenCV BGR."""
     if not file_bytes:
@@ -216,7 +213,6 @@ def encode_image_base64(image_bgr: np.ndarray, quality: int = 88) -> str:
     return f"data:image/jpeg;base64,{b64_str}"
 
 
-# === [SECTION 8.3]: ENDPOINT GIAO DIỆN CHÍNH (GET /) VÀ KIỂM TRA SỨC KHỎE (GET /api/health) ===
 @app.get("/", response_class=HTMLResponse)
 async def home_dashboard(request: Request) -> HTMLResponse:
     """Trả về giao diện Web Dashboard tiếng Việt."""
@@ -248,7 +244,6 @@ async def health_check() -> Dict[str, Any]:
     }
 
 
-# === [SECTION 8.4]: ENDPOINT ĐĂNG KÝ SINH VIÊN (POST /api/enroll) ===
 @app.post("/api/enroll")
 async def enroll_student_api(
     student_id: str = Form(..., description="Mã số sinh viên"),
@@ -274,7 +269,6 @@ async def enroll_student_api(
     return result
 
 
-# === [SECTION 8.5]: ENDPOINT PHÂN TÍCH ẢNH LỚP HỌC (POST /api/analyze) ===
 @app.post("/api/analyze")
 async def analyze_classroom_api(
     file: UploadFile = File(..., description="Ảnh chụp lớp học hoặc sinh viên"),
@@ -324,7 +318,6 @@ async def analyze_classroom_api(
     }
 
 
-# === [SECTION 8.6]: ENDPOINT THỐNG KÊ (GET /api/stats) VÀ ĐẶT LẠI (POST /api/reset) ===
 @app.get("/api/stats")
 async def get_stats_api() -> Dict[str, Any]:
     """Trả về thống kê tổng hợp sinh viên đã đăng ký và lịch sử đánh giá phiên hiện tại."""
@@ -341,7 +334,6 @@ async def reset_session_api(
     return pipeline.reset_session(clear_enrolled=clear_enrolled)
 
 
-# === [SECTION 8.7]: ENDPOINT LIVE CAMERA (WEBCAM/RTSP), ĐĂNG KÝ TRỰC TIẾP & XUẤT CSV ===
 @app.post("/api/camera/start")
 async def start_camera_api(
     source: str = Form("0", description="Chỉ số webcam (0, 1...) hoặc URL RTSP"),
@@ -447,7 +439,6 @@ async def export_csv_api() -> FileResponse:
     )
 
 
-# === [SECTION 8.8]: ĐIỂM KHỞI CHẠY SERVER UVICORN ===
 if __name__ == "__main__":
     import uvicorn
 

@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{{ app_title }} - Dashboard</title>
 
-    <!-- === [SECTION 9.1]: PHONG CÁCH GIAO DIỆN WEB DASHBOARD (CSS) === -->
     <style>
         :root {
             --bg-main: #0f172a;
@@ -408,7 +407,6 @@
 <body>
 <div class="container">
 
-    <!-- === [SECTION 9.2]: THANH TIÊU ĐỀ VÀ CHỈ SỐ TỔNG QUAN LỚP HỌC === -->
     <header class="header">
         <div>
             <h1>{{ app_title }}</h1>
@@ -449,7 +447,6 @@
     </section>
 
     <div class="main-grid">
-        <!-- === [SECTION 9.3]: BIỂU MẪU ĐĂNG KÝ SINH VIÊN (POST /api/enroll) === -->
         <section class="card">
             <div class="card-title">
                 <span>1. Đăng ký khuôn mặt sinh viên</span>
@@ -484,7 +481,6 @@
             </div>
         </section>
 
-        <!-- === [SECTION 9.4]: BIỂU MẪU PHÂN TÍCH ẢNH LỚP HỌC (POST /api/analyze) === -->
         <section class="card">
             <div class="card-title">
                 <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
@@ -500,7 +496,6 @@
                 </div>
             </div>
 
-            <!-- Chế độ 1: Live Camera -->
             <div id="livePanel">
                 <div class="form-row-3">
                     <div class="form-group">
@@ -547,7 +542,6 @@
                 </div>
             </div>
 
-            <!-- Chế độ 2: Ảnh tĩnh -->
             <div id="imagePanel" class="hidden">
                 <form id="analyzeForm">
                     <div class="form-group">
@@ -601,7 +595,6 @@
         </section>
     </div>
 
-    <!-- === [SECTION 9.5]: BẢNG CHI TIẾT MỨC ĐỘ TẬP TRUNG TỪNG SINH VIÊN === -->
     <section class="card">
         <div class="card-title">
             <span>3. Bảng chi tiết đánh giá từng sinh viên trong khung hình</span>
@@ -638,7 +631,6 @@
 
 </div>
 
-<!-- === [SECTION 9.6]: LOGIC JAVASCRIPT TƯƠNG TÁC API FASTAPI === -->
 <script>
     function showAlert(elId, message, isSuccess) {
         const el = document.getElementById(elId);
@@ -1033,7 +1025,6 @@
         }
     }
 
-    // Khởi tạo dữ liệu ngay khi mở trang
     checkHealth();
     loadStats();
     scanCameras();

@@ -14,7 +14,6 @@ from pathlib import Path
 import config
 
 
-# === [SECTION 4.1]: BẢNG TRA CỨU LBP UNIFORM VÀ CẤU TRÚC KẾT QUẢ ===
 def _build_uniform_lbp_lut() -> np.ndarray:
     """
     Xây dựng bảng tra cứu 256 phần tử cho Uniform LBP (Ojala et al.):
@@ -54,7 +53,6 @@ class RecognitionResult:
     class_scores: Dict[str, float] = field(default_factory=dict)
 
 
-# === [SECTION 4.2]: TRÍCH XUẤT ĐẶC TRƯNG LBP LƯỚI 8x8 VECTOR HÓA ===
 class FaceRecognizer:
     """Trích xuất vector đặc trưng LBP lưới 8x8 và nhận diện bằng Chi-squared, SVM, KNN."""
 
@@ -76,7 +74,6 @@ class FaceRecognizer:
         self.chi_threshold = chi_threshold
         self.knn_k = knn_k
 
-        # Kho dữ liệu sinh viên đã đăng ký
         self._student_names: Dict[str, str] = {}
         self._student_id_to_label: Dict[str, int] = {}
         self._label_to_student_id: Dict[int, str] = {}
@@ -84,7 +81,6 @@ class FaceRecognizer:
         self._labels: List[int] = []
         self._class_centroids: Dict[int, np.ndarray] = {}
 
-        # Mô hình học máy OpenCV
         self._svm: Optional[cv2.ml.SVM] = None
         self._ovr_svms: Dict[int, cv2.ml.SVM] = {}
         self._knn: Optional[cv2.ml.KNearest] = None
@@ -102,7 +98,6 @@ class FaceRecognizer:
         padded = np.pad(face_gray, pad_width=1, mode="edge")
         center = padded[1:-1, 1:-1]
 
-        # 8 điểm lân cận theo chiều kim đồng hồ bắt đầu từ góc trên-trái
         lbp = np.zeros_like(center, dtype=np.uint8)
         lbp |= ((padded[0:-2, 0:-2] >= center).astype(np.uint8) << 7)
         lbp |= ((padded[0:-2, 1:-1] >= center).astype(np.uint8) << 6)
@@ -135,7 +130,6 @@ class FaceRecognizer:
         cell_h = h // self.grid_y
         cell_w = w // self.grid_x
 
-        # Cắt vừa khít bội số lưới và biến đổi thành tensor (grid_y * grid_x, cell_h * cell_w)
         cropped = lbp_map[: cell_h * self.grid_y, : cell_w * self.grid_x]
         cells = (
             cropped.reshape(self.grid_y, cell_h, self.grid_x, cell_w)
@@ -143,7 +137,6 @@ class FaceRecognizer:
             .reshape(self.grid_y * self.grid_x, cell_h * cell_w)
         )
 
-        # Tính histogram đồng loạt cho cả 64 ô bằng đánh chỉ số tuyến tính + np.bincount
         num_cells = self.grid_y * self.grid_x
         offsets = (np.arange(num_cells, dtype=np.int32) * self.num_bins)[:, None]
         flat_indices = (cells.astype(np.int32) + offsets).ravel()
@@ -151,12 +144,10 @@ class FaceRecognizer:
             flat_indices, minlength=num_cells * self.num_bins
         ).reshape(num_cells, self.num_bins).astype(np.float32)
 
-        # Chuẩn hóa L1 từng ô lưới để bất biến theo kích thước vùng
         row_sums = hist_2d.sum(axis=1, keepdims=True) + config.CHI_SQUARED_EPS
         hist_2d /= row_sums
         return hist_2d.ravel().astype(np.float32)
 
-    # === [SECTION 4.3]: TÍNH KHOẢNG CÁCH CHI-SQUARED ===
     @staticmethod
     def chi_squared_distance(hist1: np.ndarray, hist2: np.ndarray) -> float:
         """
@@ -168,7 +159,6 @@ class FaceRecognizer:
         denom = h1 + h2 + config.CHI_SQUARED_EPS
         return float(0.5 * np.sum(((h1 - h2) ** 2) / denom))
 
-    # === [SECTION 4.4]: QUẢN LÝ DỮ LIỆU ĐĂNG KÝ SINH VIÊN (ENROLLMENT) ===
     def add_student_sample(
         self,
         student_id: str,
@@ -241,7 +231,6 @@ class FaceRecognizer:
     def total_samples(self) -> int:
         return len(self._features)
 
-    # === [SECTION 4.5]: HUẤN LUYỆN MÔ HÌNH CV2.ML.SVM VÀ CV2.ML.KNEAREST ===
     def train(self) -> bool:
         """
         Huấn luyện đồng thời:
@@ -257,20 +246,17 @@ class FaceRecognizer:
         y = np.array(self._labels, dtype=np.int32)
         unique_labels = sorted(set(self._labels))
 
-        # 1. Tính tâm lớp trung bình cho Chi-squared
         self._class_centroids = {}
         for lbl in unique_labels:
             mask = y == lbl
             self._class_centroids[lbl] = np.mean(X[mask], axis=0).astype(np.float32)
 
-        # 2. Huấn luyện cv2.ml.KNearest
         knn = cv2.ml.KNearest_create()
         knn.setDefaultK(min(self.knn_k, len(self._labels)))
         knn.setIsClassifier(True)
         knn.train(X, cv2.ml.ROW_SAMPLE, y)
         self._knn = knn
 
-        # 3. Huấn luyện cv2.ml.SVM (cần tối thiểu 2 lớp phân biệt)
         self._ovr_svms.clear()
         if len(unique_labels) >= 2:
             svm = cv2.ml.SVM_create()
@@ -281,7 +267,6 @@ class FaceRecognizer:
             svm.train(X, cv2.ml.ROW_SAMPLE, y)
             self._svm = svm
 
-            # Huấn luyện thêm các SVM nhị phân One-vs-Rest để trích điểm biên tin cậy
             for lbl in unique_labels:
                 binary_y = np.where(y == lbl, 1, -1).astype(np.int32)
                 bin_svm = cv2.ml.SVM_create()
@@ -299,7 +284,6 @@ class FaceRecognizer:
         self._is_trained = True
         return True
 
-    # === [SECTION 4.6]: NHẬN DIỆN KHUÔN MẶT (CHI-SQUARED / SVM / KNN) ===
     def _build_unknown_result(self, method: str, distance: float = 999.0) -> RecognitionResult:
         return RecognitionResult(
             student_id="UNKNOWN",
@@ -318,7 +302,6 @@ class FaceRecognizer:
         if not self._class_centroids:
             return self._build_unknown_result("chi_squared")
 
-        # Tính khoảng cách nhỏ nhất tới mẫu của từng lớp (kết hợp tâm lớp để ổn định)
         class_dists: Dict[int, float] = {}
         for lbl, centroid in self._class_centroids.items():
             d_cent = self.chi_squared_distance(feature, centroid)
@@ -333,7 +316,6 @@ class FaceRecognizer:
         best_lbl = min(class_dists, key=lambda k: class_dists[k])
         best_dist = class_dists[best_lbl]
 
-        # Chuyển khoảng cách thành điểm tương đồng chuẩn hóa (0..1)
         scores_raw = {
             self._label_to_student_id[lbl]: float(np.exp(-dist / max(self.chi_threshold * 0.5, 1.0)))
             for lbl, dist in class_dists.items()
@@ -367,21 +349,17 @@ class FaceRecognizer:
         _, pred_mat = self._svm.predict(sample)
         pred_lbl = int(pred_mat[0, 0])
 
-        # Tính điểm biên xác suất cho từng lớp bằng các SVM One-vs-Rest
         raw_margins: Dict[int, float] = {}
         for lbl, bin_svm in self._ovr_svms.items():
             _, raw_out = bin_svm.predict(sample, flags=cv2.ml.STAT_MODEL_RAW_OUTPUT)
-            # Trong OpenCV SVM nhị phân với nhãn {+1, -1}, dấu raw_out cần đối chiếu chiều dự đoán
             _, cls_out = bin_svm.predict(sample)
             margin_val = float(raw_out[0, 0])
-            # Đảm bảo dương khi thuộc lớp lbl (+1) và âm khi thuộc (-1)
             if (int(cls_out[0, 0]) == 1 and margin_val < 0) or (
                 int(cls_out[0, 0]) == -1 and margin_val > 0
             ):
                 margin_val = -margin_val
             raw_margins[lbl] = margin_val
 
-        # Chuyển biên SVM thành phân phối xác suất softmax để phục vụ ROC-AUC & độ tin cậy
         labels_sorted = sorted(raw_margins.keys())
         margins_arr = np.array([raw_margins[l] for l in labels_sorted], dtype=np.float64)
         exp_scores = np.exp(np.clip(margins_arr - np.max(margins_arr), -20.0, 20.0))
@@ -422,7 +400,6 @@ class FaceRecognizer:
         _, results, neighbor_responses, dists = self._knn.findNearest(sample, k=k_use)
         pred_lbl = int(results[0, 0])
 
-        # Tính điểm tin cậy theo trọng số nghịch đảo khoảng cách của k láng giềng
         votes: Dict[int, float] = {lbl: 0.0 for lbl in self._label_to_student_id}
         for n_lbl, dist in zip(neighbor_responses[0], dists[0]):
             votes[int(n_lbl)] += 1.0 / (float(dist) + 1e-6)

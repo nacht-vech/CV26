@@ -30,7 +30,6 @@ except Exception:
     MEDIAPIPE_AVAILABLE = False
 
 
-# === [SECTION 3.0]: CẤU HÌNH MÔ HÌNH YUNET & MEDIAPIPE ===
 YUNET_MODEL_NAME = "face_detection_yunet_2023mar.onnx"
 YUNET_MODEL_URL = (
     "https://huggingface.co/opencv/face_detection_yunet/resolve/main/"
@@ -43,30 +42,26 @@ MP_LANDMARKER_MODEL_URL = (
     "face_landmarker/float16/latest/face_landmarker.task"
 )
 
-# 6 điểm mắt (trái/phải trên ảnh) theo chỉ số MediaPipe 478 điểm để tính EAR
 MP_LEFT_EYE_IDX = [33, 160, 158, 133, 153, 144]
 MP_RIGHT_EYE_IDX = [362, 385, 387, 263, 373, 380]
 
-# Ngưỡng chuẩn hóa EAR -> eye_open_score [0..1]
 EAR_CLOSED_THRESHOLD = 0.14
 EAR_OPEN_THRESHOLD = 0.30
 
 
-# === [SECTION 3.1]: ĐỊNH NGHĨA CẤU TRÚC DỮ LIỆU PHÁT HIỆN KHUÔN MẶT ===
 @dataclass
 class FaceDetection:
     """Thông tin chi tiết một khuôn mặt phát hiện được trong khung hình."""
 
-    bbox: Tuple[int, int, int, int]                 # (x, y, w, h)
-    orientation: str                                # "frontal", "profile_left", "profile_right"
-    confidence: float                               # Độ tin cậy [0..1]
-    eye_open_score: float                           # Chỉ số mở mắt [0..1] (EAR hoặc Otsu)
+    bbox: Tuple[int, int, int, int]
+    orientation: str
+    confidence: float
+    eye_open_score: float
     eye_boxes: List[Tuple[int, int, int, int]] = field(default_factory=list)
     landmarks_2d: np.ndarray = field(default_factory=lambda: np.zeros((6, 2), dtype=np.float64))
     face_roi_gray: np.ndarray = field(default_factory=lambda: np.zeros((1, 1), dtype=np.uint8))
 
 
-# === [SECTION 3.2]: KHỞI TẠO BỘ PHÁT HIỆN YUNET + MEDIAPIPE (+ FALLBACK HAAR) ===
 class FaceDetector:
     """Phát hiện khuôn mặt bằng YuNet, trích 6 điểm mốc thật + EAR bằng MediaPipe."""
 
@@ -84,7 +79,6 @@ class FaceDetector:
     ) -> None:
         config.ensure_directories()
 
-        # Giữ Haar Cascade làm dự phòng khi ảnh xám tổng hợp hoặc chưa có model YuNet
         self.frontal_cascade = cv2.CascadeClassifier(frontal_cascade_path)
         self.profile_cascade = cv2.CascadeClassifier(profile_cascade_path)
         self.eye_cascade = cv2.CascadeClassifier(eye_cascade_path)
@@ -171,7 +165,6 @@ class FaceDetector:
             print(f"[FaceDetector] Lỗi khởi tạo MediaPipe Face Landmarker: {exc}", flush=True)
             self._landmarker = None
 
-    # === [SECTION 3.3]: LOẠI BỎ KHUNG TRÙNG LẶP (IOU & NMS) ===
     @staticmethod
     def _compute_iou(
         box_a: Tuple[int, int, int, int], box_b: Tuple[int, int, int, int]
@@ -215,7 +208,6 @@ class FaceDetector:
                 kept.append(cand)
         return kept
 
-    # === [SECTION 3.4]: TÍNH EAR & TRÍCH 6 ĐIỂM MỐC THẬT BẰNG MEDIAPIPE ===
     @staticmethod
     def _compute_ear(pts_px: np.ndarray, indices: List[int]) -> float:
         """Tính Eye Aspect Ratio (EAR) từ 6 điểm quanh một mắt."""
@@ -264,9 +256,6 @@ class FaceDetector:
             [[x1 + lm.x * cw, y1 + lm.y * ch] for lm in lms], dtype=np.float64
         )
 
-        # Ánh xạ 6 điểm tương ứng config.MODEL_POINTS_3D:
-        # 0: Đỉnh mũi (1), 1: Cằm (152), 2: Mắt trái ảnh (33), 3: Mắt phải ảnh (263),
-        # 4: Khóe miệng trái ảnh (61), 5: Khóe miệng phải ảnh (291)
         nose_tip = pts_px[1]
         chin = pts_px[152]
         eye_a, eye_b = pts_px[33], pts_px[263]
@@ -303,7 +292,6 @@ class FaceDetector:
     ) -> np.ndarray:
         """Chuyển 5 điểm mốc gốc của YuNet sang 6 điểm chuẩn cho solvePnP (dự phòng khi thiếu MediaPipe)."""
         x, y, w, h = bbox
-        # YuNet: [x, y, w, h, rx, ry, lx, ly, nx, ny, rmx, rmy, lmx, lmy, score]
         eye1 = np.array([float(yunet_row[4]), float(yunet_row[5])], dtype=np.float64)
         eye2 = np.array([float(yunet_row[6]), float(yunet_row[7])], dtype=np.float64)
         nose = np.array([float(yunet_row[8]), float(yunet_row[9])], dtype=np.float64)
@@ -313,7 +301,6 @@ class FaceDetector:
         left_eye, right_eye = (eye1, eye2) if eye1[0] <= eye2[0] else (eye2, eye1)
         left_mouth, right_mouth = (mouth1, mouth2) if mouth1[0] <= mouth2[0] else (mouth2, mouth1)
 
-        # Dịch nhẹ tâm mắt ra khóe ngoài và ước lượng cằm theo trục mắt-miệng
         eye_vec = right_eye - left_eye
         left_eye_outer = left_eye - 0.18 * eye_vec
         right_eye_outer = right_eye + 0.18 * eye_vec
@@ -338,7 +325,6 @@ class FaceDetector:
             return "profile_right"
         return "frontal"
 
-    # === [SECTION 3.5]: PHÂN ĐOẠN MẮT OTSU & 6 ĐIỂM MỐC HEURISTIC (DỰ PHÒNG + TƯƠNG THÍCH TEST) ===
     @staticmethod
     def segment_eye_otsu(eye_roi_gray: np.ndarray) -> Tuple[float, np.ndarray]:
         """Phân đoạn vùng mắt bằng Otsu Thresholding để tính chỉ số mở mắt [0..1]."""
@@ -468,7 +454,6 @@ class FaceDetector:
             [nose_tip, chin, left_eye_outer, right_eye_outer, left_mouth, right_mouth]
         ).astype(np.float64)
 
-    # === [SECTION 3.6]: HÀM TỔNG HỢP PHÁT HIỆN KHUÔN MẶT (YUNET + MEDIAPIPE) ===
     def _detect_with_haar_fallback(self, enhanced_gray: np.ndarray) -> List[FaceDetection]:
         """Fallback Haar Cascade khi chưa có tệp mô hình YuNet."""
         img_h, img_w = enhanced_gray.shape[:2]
@@ -554,14 +539,12 @@ class FaceDetector:
             bbox = (x1, y1, w1, h1)
             face_roi_gray = enhanced_gray[y1 : y1 + h1, x1 : x1 + w1]
 
-            # Ưu tiên lấy 6 điểm mốc thật + EAR từ MediaPipe Face Landmarker
             mp_out = self._extract_mediapipe_landmarks_and_ear(color_img, bbox)
             if mp_out is not None:
                 landmarks_2d, eye_open_score = mp_out
                 orientation = self._infer_orientation(landmarks_2d)
                 eye_boxes: List[Tuple[int, int, int, int]] = []
             else:
-                # Dự phòng bằng 5 điểm mốc thật của YuNet + Otsu mắt
                 landmarks_2d = self._landmarks_6_from_yunet_5(bbox, row)
                 orientation = self._infer_orientation(landmarks_2d)
                 eye_open_score, eye_boxes = self.detect_eyes_and_score(face_roi_gray, orientation)
@@ -578,6 +561,5 @@ class FaceDetector:
                 )
             )
 
-        # Sắp xếp từ trái sang phải để đánh số nhất quán
         results.sort(key=lambda d: (d.bbox[0], d.bbox[1]))
         return results

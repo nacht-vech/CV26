@@ -13,29 +13,25 @@ import numpy as np
 import config
 
 
-# === [SECTION 5.1]: ĐỊNH NGHĨA CẤU TRÚC KẾT QUẢ TƯ THẾ ĐẦU ===
 @dataclass
 class HeadPoseResult:
     """Kết quả ước lượng tư thế đầu và hướng nhìn cho một khuôn mặt."""
 
-    yaw: float                               # Góc quay ngang trái/phải (độ)
-    pitch: float                             # Góc gật lên/cúi xuống (độ; âm = cúi xuống)
-    roll: float                              # Góc nghiêng đầu trái/phải (độ)
-    rvec: np.ndarray                         # Vector xoay Rodrigues (3, 1)
-    tvec: np.ndarray                         # Vector tịnh tiến camera (3, 1)
-    nose_point_2d: Tuple[float, float]       # Tọa độ đỉnh mũi 2D (px)
-    gaze_end_2d: Tuple[float, float]         # Tọa độ điểm cuối mũi tên hướng nhìn 2D (px)
-    gaze_vector_2d: Tuple[float, float]      # Vector hướng nhìn 2D chuẩn hóa (dx, dy)
-    reprojection_error: float                # Sai số tái chiếu trung bình trên 6 điểm mốc (px)
+    yaw: float
+    pitch: float
+    roll: float
+    rvec: np.ndarray
+    tvec: np.ndarray
+    nose_point_2d: Tuple[float, float]
+    gaze_end_2d: Tuple[float, float]
+    gaze_vector_2d: Tuple[float, float]
+    reprojection_error: float
     success: bool
 
 
-# === [SECTION 5.2]: XÂY DỰNG MÔ HÌNH PINHOLE CAMERA ===
 class HeadPoseEstimator:
     """Ước lượng 3 góc Euler (Yaw, Pitch, Roll) và vector hướng nhìn 2D bằng Pinhole + solvePnP."""
 
-    # Ma trận xoay trung tính chuyển hệ tọa độ mô hình đầu (Y lên, Z ra camera)
-    # sang hệ tọa độ camera OpenCV (X phải, Y xuống, Z vào trong cảnh)
     R_NEUTRAL_MODEL_TO_CAM = np.diag([1.0, -1.0, -1.0]).astype(np.float64)
 
     def __init__(
@@ -69,7 +65,6 @@ class HeadPoseEstimator:
             dtype=np.float64,
         )
 
-    # === [SECTION 5.3]: CHUYỂN ĐỔI MA TRẬN XOAY SANG 3 GÓC EULER (YAW, PITCH, ROLL) ===
     @classmethod
     def euler_to_rotation_matrix(
         cls, yaw_deg: float, pitch_deg: float, roll_deg: float
@@ -109,7 +104,6 @@ class HeadPoseEstimator:
             yaw_rad = float(np.arctan2(r_head[0, 2], r_head[2, 2]))
             roll_rad = float(np.arctan2(r_head[1, 0], r_head[1, 1]))
         else:
-            # Trường hợp suy biến gimbal lock (|pitch| ~ 90 độ)
             yaw_rad = float(np.arctan2(-r_head[2, 0], r_head[0, 0]))
             roll_rad = 0.0
 
@@ -118,7 +112,6 @@ class HeadPoseEstimator:
         roll_deg = float(np.rad2deg(roll_rad))
         return yaw_deg, pitch_deg, roll_deg
 
-    # === [SECTION 5.4]: ƯỚC LƯỢNG TƯ THẾ ĐẦU BẰNG CV2.SOLVEPNP ===
     def estimate(
         self,
         landmarks_2d: np.ndarray,
@@ -132,7 +125,6 @@ class HeadPoseEstimator:
         pts_2d = np.asarray(landmarks_2d, dtype=np.float64).reshape(6, 2)
         camera_matrix = self.build_camera_matrix(img_w, img_h, focal_length=focal_length)
 
-        # Khởi tạo nghiệm ban đầu hướng chính diện giúp SOLVEPNP_ITERATIVE hội tụ chính xác
         f = float(camera_matrix[0, 0])
         cx, cy = float(camera_matrix[0, 2]), float(camera_matrix[1, 2])
         eye_dist_px = float(np.linalg.norm(pts_2d[3] - pts_2d[2]))
@@ -172,7 +164,6 @@ class HeadPoseEstimator:
         r_cam, _ = cv2.Rodrigues(rvec)
         yaw, pitch, roll = self.rotation_matrix_to_euler(r_cam)
 
-        # Chiếu tia hướng nhìn từ đỉnh mũi (0, 0, 0) đến (0, 0, L) lên mặt phẳng ảnh 2D
         gaze_axis_3d = np.array(
             [[0.0, 0.0, 0.0], [0.0, 0.0, self.gaze_arrow_length_3d]],
             dtype=np.float64,
@@ -188,7 +179,6 @@ class HeadPoseEstimator:
         norm = float(np.hypot(dx, dy))
         gaze_vec_2d = (dx / norm, dy / norm) if norm > 1e-6 else (0.0, 0.0)
 
-        # Tính sai số tái chiếu trung bình trên 6 điểm mốc
         reproj_pts, _ = cv2.projectPoints(
             self.model_points_3d, rvec, tvec, camera_matrix, self.dist_coeffs
         )
@@ -208,7 +198,6 @@ class HeadPoseEstimator:
             success=True,
         )
 
-    # === [SECTION 5.5]: HÀM CHIẾU NGƯỢC 3D -> 2D TỔNG HỢP PHỤC VỤ KIỂM THỬ MAE/RMSE ===
     def project_synthetic_landmarks(
         self,
         yaw_deg: float,
