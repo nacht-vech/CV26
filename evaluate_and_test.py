@@ -28,11 +28,6 @@ def generate_synthetic_face_roi(
     variant_seed: int,
     size: Tuple[int, int] = (128, 128),
 ) -> np.ndarray:
-    """
-    Tạo ảnh khuôn mặt mức xám 128x128 có đặc trưng hình thái riêng biệt theo từng sinh viên
-    (khoảng cách mắt, dáng mày, sống mũi, khuôn miệng, họa tiết kết cấu da) kèm biến thiên
-    ánh sáng, dịch chuyển nhẹ và nhiễu Gaussian để đánh giá khách quan LBP 8x8.
-    """
     rng_sub = np.random.default_rng(1000 + subject_id * 37)
     rng_var = np.random.default_rng(5000 + subject_id * 101 + variant_seed * 17)
 
@@ -121,7 +116,6 @@ def generate_synthetic_face_roi(
 
 
 def generate_synthetic_eye_patch(is_open: bool) -> np.ndarray:
-    """Tạo vùng mắt giả lập (mắt mở có mống mắt tối tròn, mắt nhắm chỉ là khe mảnh nhạt)."""
     patch = np.full((48, 80), 190, dtype=np.uint8)
     if is_open:
         cv2.ellipse(patch, (40, 24), (26, 13), 0, 0, 360, 230, -1)
@@ -610,10 +604,6 @@ def test_fastapi_endpoints() -> Dict[str, int]:
 
 
 def main() -> None:
-    print("=" * 72)
-    print("  CHẠY KIỂM THỬ & ĐÁNH GIÁ TOÀN DIỆN HỆ THỐNG ĐÁNH GIÁ TẬP TRUNG SV")
-    print("=" * 72)
-
     test_preprocessor()
     test_face_detector_otsu_and_landmarks()
     test_head_pose_solvepnp()
@@ -621,11 +611,6 @@ def main() -> None:
     test_concentration_evaluator_and_confusion_matrix()
     test_pipeline_fps_and_csv()
     test_fastapi_endpoints()
-
-    print("\n" + "=" * 72)
-    print("  KẾT LUẬN: TẤT CẢ 7 NHÓM KIỂM THỬ ĐỀU ĐẠT (ALL PASSED)!")
-    print("=" * 72)
-
 
 if __name__ == "__main__":
     main()

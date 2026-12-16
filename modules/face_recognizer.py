@@ -1,10 +1,3 @@
-"""
-Module nhận diện khuôn mặt dựa trên đặc trưng cục bộ LBP lưới 8x8:
-- Trích xuất đặc trưng Local Binary Patterns (LBP) lưới 8x8 hoàn toàn vector hóa bằng NumPy
-- So khớp trực tiếp bằng khoảng cách Chi-squared
-- Huấn luyện và phân loại khuôn mặt bằng cv2.ml.SVM và cv2.ml.KNearest
-"""
-
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 import cv2
@@ -15,13 +8,6 @@ import config
 
 
 def _build_uniform_lbp_lut() -> np.ndarray:
-    """
-    Xây dựng bảng tra cứu 256 phần tử cho Uniform LBP (Ojala et al.):
-    - Các mã nhị phân 8-bit có tối đa 2 lần chuyển đổi vòng tròn (0->1 hoặc 1->0)
-      được gán vào 58 bin riêng biệt (0..57).
-    - Tất cả các mẫu không đồng nhất (non-uniform) gộp vào bin 58.
-    Tổng cộng: 59 bin đặc trưng cho mỗi ô lưới.
-    """
     lut = np.full(256, 58, dtype=np.uint8)
     uniform_idx = 0
     for code in range(256):
@@ -36,14 +22,10 @@ def _build_uniform_lbp_lut() -> np.ndarray:
             uniform_idx += 1
     return lut
 
-
 UNIFORM_LBP_LUT = _build_uniform_lbp_lut()
-
 
 @dataclass
 class RecognitionResult:
-    """Kết quả nhận diện danh tính một khuôn mặt."""
-
     student_id: str
     student_name: str
     confidence: float
@@ -54,8 +36,6 @@ class RecognitionResult:
 
 
 class FaceRecognizer:
-    """Trích xuất vector đặc trưng LBP lưới 8x8 và nhận diện bằng Chi-squared, SVM, KNN."""
-
     def __init__(
         self,
         grid_x: int = config.LBP_GRID_X,
@@ -88,10 +68,6 @@ class FaceRecognizer:
 
     @staticmethod
     def compute_lbp_image(face_gray: np.ndarray) -> np.ndarray:
-        """
-        Tính bản đồ mã LBP 8 lân cận (bán kính R=1) hoàn toàn vector hóa bằng NumPy.
-        Không dùng vòng lặp theo từng điểm ảnh để tối ưu tốc độ khung hình (FPS).
-        """
         if face_gray.ndim == 3:
             face_gray = cv2.cvtColor(face_gray, cv2.COLOR_BGR2GRAY)
 
@@ -110,11 +86,6 @@ class FaceRecognizer:
         return lbp
 
     def extract_lbp_histogram(self, face_roi_gray: np.ndarray) -> np.ndarray:
-        """
-        Chuẩn hóa ROI khuôn mặt về kích thước cố định, chia lưới 8x8 (64 ô),
-        tính lược đồ tần suất LBP vector hóa trên từng ô, chuẩn hóa L1 từng ô
-        và ghép nối thành vector đặc trưng 1 chiều float32.
-        """
         if face_roi_gray is None or face_roi_gray.size == 0:
             raise ValueError("ROI khuôn mặt rỗng khi trích xuất đặc trưng LBP.")
 
@@ -150,10 +121,6 @@ class FaceRecognizer:
 
     @staticmethod
     def chi_squared_distance(hist1: np.ndarray, hist2: np.ndarray) -> float:
-        """
-        Khoảng cách Chi-squared giữa hai vector histogram LBP:
-        d(h1, h2) = 0.5 * sum( (h1 - h2)^2 / (h1 + h2 + eps) )
-        """
         h1 = hist1.astype(np.float64)
         h2 = hist2.astype(np.float64)
         denom = h1 + h2 + config.CHI_SQUARED_EPS
@@ -166,7 +133,6 @@ class FaceRecognizer:
         face_roi_gray: np.ndarray,
         retrain: bool = True,
     ) -> int:
-        """Thêm một mẫu khuôn mặt của sinh viên vào cơ sở dữ liệu và tùy chọn huấn luyện lại."""
         student_id = student_id.strip()
         student_name = student_name.strip() or student_id
         if not student_id:
@@ -191,14 +157,12 @@ class FaceRecognizer:
         return self.get_student_sample_count(student_id)
 
     def get_student_sample_count(self, student_id: str) -> int:
-        """Đếm số ảnh mẫu đã đăng ký của một sinh viên."""
         if student_id not in self._student_id_to_label:
             return 0
         lbl = self._student_id_to_label[student_id]
         return sum(1 for y in self._labels if y == lbl)
 
     def list_enrolled_students(self) -> List[Dict[str, object]]:
-        """Trả về danh sách sinh viên đã đăng ký kèm số mẫu."""
         students = []
         for sid, name in self._student_names.items():
             students.append(
@@ -211,7 +175,6 @@ class FaceRecognizer:
         return students
 
     def clear(self) -> None:
-        """Xóa toàn bộ dữ liệu đăng ký và đặt lại các mô hình nhận diện."""
         self._student_names.clear()
         self._student_id_to_label.clear()
         self._label_to_student_id.clear()
@@ -232,12 +195,6 @@ class FaceRecognizer:
         return len(self._features)
 
     def train(self) -> bool:
-        """
-        Huấn luyện đồng thời:
-        1. Tâm lớp (centroids) cho so khớp Chi-squared
-        2. Bộ phân lớp cv2.ml.KNearest
-        3. Bộ phân lớp cv2.ml.SVM (đa lớp + One-vs-Rest cho tính điểm xác suất/ROC-AUC)
-        """
         if not self._features:
             self._is_trained = False
             return False
@@ -298,7 +255,6 @@ class FaceRecognizer:
     def predict_chi_squared(
         self, feature: np.ndarray, apply_threshold: bool = True
     ) -> RecognitionResult:
-        """So khớp khuôn mặt dựa trên khoảng cách Chi-squared tới từng mẫu/tâm lớp."""
         if not self._class_centroids:
             return self._build_unknown_result("chi_squared")
 
@@ -341,7 +297,6 @@ class FaceRecognizer:
     def predict_svm(
         self, feature: np.ndarray, apply_threshold: bool = True
     ) -> RecognitionResult:
-        """Nhận diện khuôn mặt bằng bộ phân lớp cv2.ml.SVM đã huấn luyện."""
         if self._svm is None:
             return self.predict_chi_squared(feature, apply_threshold=apply_threshold)
 
@@ -391,7 +346,6 @@ class FaceRecognizer:
     def predict_knn(
         self, feature: np.ndarray, apply_threshold: bool = True
     ) -> RecognitionResult:
-        """Nhận diện khuôn mặt bằng bộ phân lớp cv2.ml.KNearest."""
         if self._knn is None:
             return self._build_unknown_result("knn")
 
@@ -434,10 +388,6 @@ class FaceRecognizer:
         method: str = "auto",
         apply_threshold: bool = True,
     ) -> RecognitionResult:
-        """
-        Nhận diện sinh viên từ ảnh vùng khuôn mặt.
-        method: "auto" (ưu tiên SVM nếu >= 2 lớp, ngược lại Chi-squared), "svm", "knn", "chi_squared".
-        """
         if not self._is_trained:
             return self._build_unknown_result(method)
 
@@ -458,7 +408,6 @@ class FaceRecognizer:
         raise ValueError(f"Phương pháp nhận diện không được hỗ trợ: {method}")
     
     def save_database(self, db_path: Path) -> None:
-        """Lưu danh sách sinh viên và vector đặc trưng LBP ra file nén .npz."""
         db_path = Path(db_path)
         db_path.parent.mkdir(parents=True, exist_ok=True)
         meta = {
@@ -479,7 +428,6 @@ class FaceRecognizer:
         )
 
     def load_database(self, db_path: Path) -> bool:
-        """Nạp lại dữ liệu sinh viên từ file .npz và tự huấn luyện lại SVM/KNN."""
         db_path = Path(db_path)
         if not db_path.exists():
             return False

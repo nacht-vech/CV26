@@ -1,10 +1,3 @@
-"""
-Module ước lượng tư thế đầu 3D (Head Pose Estimation):
-- Xây dựng ma trận nội tại mô hình Pinhole Camera
-- Giải bài toán Perspective-n-Point bằng cv2.solvePnP trên 6 điểm mốc 2D-3D
-- Suy ra 3 góc Euler (Yaw, Pitch, Roll) và chiếu vector hướng nhìn 2D (Gaze Vector)
-"""
-
 from dataclasses import dataclass
 from typing import Optional, Tuple
 import cv2
@@ -15,8 +8,6 @@ import config
 
 @dataclass
 class HeadPoseResult:
-    """Kết quả ước lượng tư thế đầu và hướng nhìn cho một khuôn mặt."""
-
     yaw: float
     pitch: float
     roll: float
@@ -30,8 +21,6 @@ class HeadPoseResult:
 
 
 class HeadPoseEstimator:
-    """Ước lượng 3 góc Euler (Yaw, Pitch, Roll) và vector hướng nhìn 2D bằng Pinhole + solvePnP."""
-
     R_NEUTRAL_MODEL_TO_CAM = np.diag([1.0, -1.0, -1.0]).astype(np.float64)
 
     def __init__(
@@ -49,10 +38,6 @@ class HeadPoseEstimator:
         image_height: int,
         focal_length: Optional[float] = None,
     ) -> np.ndarray:
-        """
-        Khởi tạo ma trận nội tại K của mô hình Pinhole Camera:
-        K = [[f, 0, cx], [0, f, cy], [0, 0, 1]]
-        """
         f = float(focal_length) if focal_length is not None else float(max(image_width, image_height))
         cx = float(image_width) / 2.0
         cy = float(image_height) / 2.0
@@ -69,13 +54,6 @@ class HeadPoseEstimator:
     def euler_to_rotation_matrix(
         cls, yaw_deg: float, pitch_deg: float, roll_deg: float
     ) -> np.ndarray:
-        """
-        Tạo ma trận xoay camera R_cam = R_0 * R_y(yaw) * R_x(-pitch) * R_z(roll).
-        Quy ước dấu nhất quán:
-        - Yaw > 0: quay mặt sang phải ảnh; Yaw < 0: quay sang trái ảnh
-        - Pitch > 0: ngẩng đầu lên; Pitch < 0: cúi đầu xuống (gục đầu)
-        - Roll > 0: nghiêng đầu theo chiều kim đồng hồ
-        """
         psi = np.deg2rad(yaw_deg)
         alpha = np.deg2rad(-pitch_deg)
         phi = np.deg2rad(roll_deg)
@@ -93,7 +71,6 @@ class HeadPoseEstimator:
 
     @classmethod
     def rotation_matrix_to_euler(cls, r_cam: np.ndarray) -> Tuple[float, float, float]:
-        """Giải ngược ma trận xoay R_cam từ solvePnP về 3 góc (Yaw, Pitch, Roll) theo độ."""
         r_head = cls.R_NEUTRAL_MODEL_TO_CAM.T @ r_cam
 
         sin_pitch = float(np.clip(r_head[1, 2], -1.0, 1.0))
@@ -118,9 +95,6 @@ class HeadPoseEstimator:
         image_shape: Tuple[int, ...],
         focal_length: Optional[float] = None,
     ) -> HeadPoseResult:
-        """
-        Giải bài toán PnP từ 6 điểm mốc khuôn mặt 2D -> 3 góc Euler & vector hướng nhìn 2D.
-        """
         img_h, img_w = int(image_shape[0]), int(image_shape[1])
         pts_2d = np.asarray(landmarks_2d, dtype=np.float64).reshape(6, 2)
         camera_matrix = self.build_camera_matrix(img_w, img_h, focal_length=focal_length)
@@ -208,7 +182,6 @@ class HeadPoseEstimator:
         noise_std: float = 0.0,
         rng: Optional[np.random.Generator] = None,
     ) -> np.ndarray:
-        """Chiếu 6 điểm mốc 3D theo góc chuẩn (ground truth) để đánh giá sai số solvePnP."""
         img_h, img_w = image_shape[0], image_shape[1]
         camera_matrix = self.build_camera_matrix(img_w, img_h)
         r_cam = self.euler_to_rotation_matrix(yaw_deg, pitch_deg, roll_deg)

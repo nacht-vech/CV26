@@ -1,12 +1,3 @@
-"""
-Module tiền xử lý ảnh đầu vào:
-- Chuyển ảnh xám (Grayscale)
-- Lọc nhiễu Gaussian Blur 5x5
-- Cân bằng lược đồ xám cục bộ thích nghi CLAHE
-- Phát hiện biên cạnh Sobel (Gx, Gy, Magnitude)
-- Tính chỉ số PSNR và độ tương phản RMS
-"""
-
 from dataclasses import dataclass
 from typing import Tuple
 import cv2
@@ -17,8 +8,6 @@ import config
 
 @dataclass
 class PreprocessResult:
-    """Chứa toàn bộ các ảnh trung gian và chỉ số chất lượng sau tiền xử lý."""
-
     original: np.ndarray
     gray: np.ndarray
     blurred: np.ndarray
@@ -32,8 +21,6 @@ class PreprocessResult:
 
 
 class ImagePreprocessor:
-    """Thực hiện chuỗi tiền xử lý ảnh chuẩn cho phát hiện và nhận diện khuôn mặt."""
-
     def __init__(
         self,
         gaussian_kernel: Tuple[int, int] = config.GAUSSIAN_KERNEL_SIZE,
@@ -53,7 +40,6 @@ class ImagePreprocessor:
         )
 
     def to_grayscale(self, image: np.ndarray) -> np.ndarray:
-        """Chuyển ảnh BGR/BGRA sang ảnh mức xám 1 kênh uint8."""
         if image is None or image.size == 0:
             raise ValueError("Ảnh đầu vào rỗng hoặc không hợp lệ.")
         if image.ndim == 2:
@@ -63,17 +49,14 @@ class ImagePreprocessor:
         return cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 
     def apply_gaussian_blur(self, gray: np.ndarray) -> np.ndarray:
-        """Làm mượt và khử nhiễu cao tần bằng bộ lọc Gaussian 5x5."""
         return cv2.GaussianBlur(gray, self.gaussian_kernel, self.gaussian_sigma)
 
     def apply_clahe(self, gray_blurred: np.ndarray) -> np.ndarray:
-        """Tăng cường độ tương phản cục bộ bằng CLAHE giúp ổn định ánh sáng lớp học."""
         return self._clahe.apply(gray_blurred)
 
     def compute_sobel(
         self, enhanced_gray: np.ndarray
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Tính gradient Sobel theo trục X, trục Y và độ lớn biên cạnh chuẩn hóa uint8."""
         sobel_x_f = cv2.Sobel(enhanced_gray, cv2.CV_64F, 1, 0, ksize=self.sobel_ksize)
         sobel_y_f = cv2.Sobel(enhanced_gray, cv2.CV_64F, 0, 1, ksize=self.sobel_ksize)
         magnitude_f = cv2.magnitude(sobel_x_f, sobel_y_f)
@@ -89,7 +72,6 @@ class ImagePreprocessor:
 
     @staticmethod
     def compute_psnr(reference: np.ndarray, target: np.ndarray) -> float:
-        """Tính Peak Signal-to-Noise Ratio (dB) giữa ảnh tham chiếu và ảnh xử lý."""
         ref_f = reference.astype(np.float64)
         tgt_f = target.astype(np.float64)
         mse = float(np.mean((ref_f - tgt_f) ** 2))
@@ -99,11 +81,9 @@ class ImagePreprocessor:
 
     @staticmethod
     def compute_contrast_rms(gray: np.ndarray) -> float:
-        """Tính độ tương phản RMS (độ lệch chuẩn cường độ sáng mức xám)."""
         return float(np.std(gray.astype(np.float64)))
 
     def process(self, image: np.ndarray, compute_sobel: bool = True) -> PreprocessResult:
-        """Chạy chuỗi: Grayscale -> Gaussian Blur 5x5 -> CLAHE -> (tùy chọn) Sobel."""
         gray = self.to_grayscale(image)
         blurred = self.apply_gaussian_blur(gray)
         enhanced = self.apply_clahe(blurred)
