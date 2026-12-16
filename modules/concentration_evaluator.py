@@ -1,12 +1,3 @@
-"""
-Module đánh giá mức độ tập trung của sinh viên và tổng hợp trạng thái lớp học:
-- Chấm điểm tập trung theo thang 0 - 100% dựa trên Yaw, Pitch, Roll và eye_open_score
-- Làm mượt điểm số theo thời gian bằng cửa sổ trượt 5 khung hình (Sliding Window)
-- Phân lớp 4 trạng thái (Gục đầu/Buồn ngủ, Mất tập trung, Tập trung, Tập trung cao)
-  bằng đồng thời Luật chuyên gia (Rule-based) và mô hình học máy RBF-SVM (cv2.ml.SVM)
-- Tổng hợp chỉ số tập trung toàn lớp học
-"""
-
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Deque, Dict, List, Optional, Tuple
@@ -18,8 +9,6 @@ import config
 
 @dataclass
 class StudentEvaluation:
-    """Kết quả đánh giá mức độ tập trung của một sinh viên tại một khung hình."""
-
     student_key: str
     raw_score: float
     smoothed_score: float
@@ -33,11 +22,8 @@ class StudentEvaluation:
     final_state_ascii: str
     color_bgr: Tuple[int, int, int]
 
-
 @dataclass
 class ClassroomSummary:
-    """Báo cáo tổng hợp mức độ tập trung của toàn bộ sinh viên trong lớp học."""
-
     total_students: int
     average_score: float
     focused_ratio: float
@@ -46,10 +32,7 @@ class ClassroomSummary:
     alert_students: List[str] = field(default_factory=list)
     overall_status: str = "Chưa phát hiện sinh viên"
 
-
 class ConcentrationEvaluator:
-    """Đánh giá điểm tập trung 0-100%, làm mượt 5 khung hình và phân lớp 4 trạng thái."""
-
     def __init__(
         self,
         window_size: int = config.SMOOTHING_WINDOW_SIZE,
@@ -67,10 +50,6 @@ class ConcentrationEvaluator:
     def compute_raw_score(
         yaw: float, pitch: float, roll: float, eye_open_score: float
     ) -> float:
-        """
-        Tính điểm tập trung tức thời theo thang 0 - 100%:
-        S = w_yaw * S_yaw + w_pitch * S_pitch + w_roll * S_roll + w_eye * S_eye
-        """
         abs_yaw = abs(float(yaw))
         abs_roll = abs(float(roll))
         pitch_f = float(pitch)
@@ -139,20 +118,12 @@ class ConcentrationEvaluator:
         return float(np.mean(window)), len(window)
 
     def reset_history(self) -> None:
-        """Xóa toàn bộ bộ đệm cửa sổ trượt của các sinh viên."""
         self._score_windows.clear()
 
     @staticmethod
     def classify_rule_based(
         yaw: float, pitch: float, roll: float, eye_open_score: float, score: float
     ) -> Tuple[int, str]:
-        """
-        Phân lớp 4 trạng thái tập trung theo tập luật chuyên gia:
-        0: Gục đầu/Buồn ngủ
-        1: Mất tập trung
-        2: Tập trung
-        3: Tập trung cao
-        """
         abs_yaw = abs(float(yaw))
         abs_roll = abs(float(roll))
         pitch_f = float(pitch)
@@ -188,7 +159,6 @@ class ConcentrationEvaluator:
     def build_feature_vector(
         yaw: float, pitch: float, roll: float, eye_open_score: float, score: float
     ) -> np.ndarray:
-        """Chuẩn hóa 5 đặc trưng tư thế + mắt + điểm tập trung về khoảng xấp xỉ [-1, 1] cho RBF-SVM."""
         return np.array(
             [
                 abs(float(yaw)) / 60.0,
@@ -204,9 +174,6 @@ class ConcentrationEvaluator:
     def generate_synthetic_dataset(
         cls, samples_per_class: int = 100, seed: int = 42
     ) -> Tuple[np.ndarray, np.ndarray]:
-        """
-        Tạo tập dữ liệu chuẩn cân bằng 4 trạng thái tập trung để huấn luyện và đánh giá RBF-SVM.
-        """
         rng = np.random.default_rng(seed)
         features: List[np.ndarray] = []
         labels: List[int] = []
@@ -266,7 +233,6 @@ class ConcentrationEvaluator:
         return np.vstack(features).astype(np.float32), np.array(labels, dtype=np.int32)
 
     def train_rbf_svm(self, X: np.ndarray, y: np.ndarray) -> None:
-        """Huấn luyện mô hình phân lớp 4 trạng thái bằng cv2.ml.SVM nhân RBF."""
         svm = cv2.ml.SVM_create()
         svm.setType(cv2.ml.SVM_C_SVC)
         svm.setKernel(cv2.ml.SVM_RBF)
@@ -288,7 +254,6 @@ class ConcentrationEvaluator:
         return cls_id, config.STATE_LABELS[cls_id]
 
     def predict_rbf_svm_batch(self, X: np.ndarray) -> np.ndarray:
-        """Dự đoán hàng loạt cho kiểm thử Ma trận nhầm lẫn 4x4."""
         if self._rbf_svm is None:
             raise RuntimeError("Mô hình RBF-SVM chưa được huấn luyện.")
         _, preds = self._rbf_svm.predict(X.astype(np.float32))
@@ -303,13 +268,6 @@ class ConcentrationEvaluator:
         eye_open_score: float,
         classifier_mode: str = "hybrid",
     ) -> StudentEvaluation:
-        """
-        Đánh giá toàn diện một sinh viên:
-        - Điểm thô (0-100%)
-        - Điểm làm mượt cửa sổ trượt 5 khung hình
-        - Kết quả Rule-based và RBF-SVM
-        - Trạng thái quyết định cuối cùng theo chế độ ("hybrid", "rule", "svm")
-        """
         raw_score = self.compute_raw_score(yaw, pitch, roll, eye_open_score)
         smoothed_score, window_count = self.smooth_score(student_key, raw_score)
 
@@ -351,7 +309,6 @@ class ConcentrationEvaluator:
         evaluations: List[StudentEvaluation],
         student_display_names: Optional[List[str]] = None,
     ) -> ClassroomSummary:
-        """Tổng hợp chỉ số tập trung toàn lớp, phân bố 4 trạng thái và danh sách cần chú ý."""
         state_counts = {label: 0 for label in config.STATE_LABELS.values()}
         total = len(evaluations)
 

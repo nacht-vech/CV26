@@ -1,20 +1,3 @@
-"""
-FastAPI Web Backend cho hệ thống Đánh giá mức độ tập trung sinh viên trong lớp học.
-Cung cấp các endpoint chính:
-- GET  /                  : Giao diện Web Dashboard tiếng Việt
-- GET  /api/health        : Kiểm tra trạng thái hoạt động hệ thống
-- POST /api/enroll        : Đăng ký ảnh khuôn mặt sinh viên mới
-- POST /api/analyze       : Phân tích ảnh lớp học (nhận diện, tư thế đầu, tập trung)
-- GET  /api/stats         : Lấy thống kê tổng hợp phiên làm việc
-- POST /api/reset         : Đặt lại dữ liệu phiên làm việc (tùy chọn xóa SV đã đăng ký)
-- POST /api/camera/start  : Bắt đầu luồng Live Camera (Webcam / RTSP)
-- POST /api/camera/stop   : Dừng luồng Live Camera
-- GET  /api/video_feed    : Luồng hình ảnh MJPEG trực tiếp từ Live Camera
-- GET  /api/camera/status : Lấy trạng thái camera và kết quả phân tích khung hình mới nhất
-- POST /api/enroll_live   : Chụp nhanh nhiều khung hình từ Live Camera để đăng ký sinh viên
-- GET  /api/export-csv    : Tải xuống tệp nhật ký CSV
-"""
-
 import atexit
 import base64
 import threading
@@ -50,8 +33,6 @@ pipeline = ClassroomConcentrationPipeline()
 
 
 class LiveCameraManager:
-    """Quản lý luồng đọc Webcam/RTSP và xử lý thời gian thực ở luồng nền."""
-
     def __init__(self, pipe: ClassroomConcentrationPipeline) -> None:
         self.pipeline = pipe
         self._lock = threading.Lock()
@@ -191,7 +172,6 @@ atexit.register(camera_manager.stop)
 
 
 def decode_upload_image(file_bytes: bytes) -> np.ndarray:
-    """Giải mã luồng byte ảnh (JPEG/PNG/BMP) thành mảng OpenCV BGR."""
     if not file_bytes:
         raise HTTPException(status_code=400, detail="Tệp ảnh tải lên rỗng.")
     np_buf = np.frombuffer(file_bytes, dtype=np.uint8)
@@ -205,7 +185,6 @@ def decode_upload_image(file_bytes: bytes) -> np.ndarray:
 
 
 def encode_image_base64(image_bgr: np.ndarray, quality: int = 88) -> str:
-    """Mã hóa ảnh kết quả OpenCV BGR thành chuỗi Data URI Base64 để hiển thị trực tiếp trên Web."""
     ok, encoded = cv2.imencode(".jpg", image_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
     if not ok:
         raise HTTPException(status_code=500, detail="Lỗi mã hóa ảnh kết quả sang JPEG.")
@@ -228,7 +207,6 @@ async def home_dashboard(request: Request) -> HTMLResponse:
 
 @app.get("/api/health")
 async def health_check() -> Dict[str, Any]:
-    """Kiểm tra tình trạng sẵn sàng của hệ thống và các mô hình xử lý ảnh."""
     return {
         "status": "ok",
         "service": config.APP_TITLE,
@@ -250,7 +228,6 @@ async def enroll_student_api(
     student_name: str = Form(..., description="Họ và tên sinh viên"),
     file: UploadFile = File(..., description="Ảnh khuôn mặt sinh viên"),
 ) -> Dict[str, Any]:
-    """Nhận ảnh khuôn mặt và thông tin sinh viên, trích xuất LBP 8x8 và huấn luyện lại SVM/KNN."""
     if not student_id.strip():
         raise HTTPException(status_code=400, detail="Mã sinh viên không được để trống.")
 
@@ -320,7 +297,6 @@ async def analyze_classroom_api(
 
 @app.get("/api/stats")
 async def get_stats_api() -> Dict[str, Any]:
-    """Trả về thống kê tổng hợp sinh viên đã đăng ký và lịch sử đánh giá phiên hiện tại."""
     return pipeline.get_stats()
 
 
@@ -330,7 +306,6 @@ async def reset_session_api(
         False, description="True nếu muốn xóa cả dữ liệu sinh viên đã đăng ký"
     ),
 ) -> Dict[str, Any]:
-    """Đặt lại thống kê phiên, cửa sổ trượt 5 khung hình và tùy chọn xóa danh sách SV."""
     return pipeline.reset_session(clear_enrolled=clear_enrolled)
 
 

@@ -1,13 +1,3 @@
-"""
-Module phát hiện khuôn mặt và điểm mốc 2D nâng cấp với OpenCV YuNet + MediaPipe Face Landmarker:
-- Phát hiện khuôn mặt chính xác, đa góc độ (3-10+ sinh viên) bằng OpenCV YuNet (cv2.FaceDetectorYN)
-  — khắc phục triệt để lỗi nhận nhầm vùng cổ, tai nghe, bóng đổ của Haar Cascade.
-- Trích xuất 6 điểm mốc khuôn mặt 2D thực tế (đỉnh mũi, cằm, 2 khóe mắt ngoài, 2 khóe miệng)
-  và tính chỉ số mở mắt EAR (Eye Aspect Ratio) bằng MediaPipe Face Landmarker (478 điểm).
-- Tự động tải 2 tệp mô hình nhẹ về data/models/ ở lần chạy đầu tiên; tự fallback an toàn
-  về YuNet 5 điểm hoặc Haar Cascade + Otsu nếu thiếu mạng hoặc chưa cài mediapipe.
-"""
-
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -51,8 +41,6 @@ EAR_OPEN_THRESHOLD = 0.30
 
 @dataclass
 class FaceDetection:
-    """Thông tin chi tiết một khuôn mặt phát hiện được trong khung hình."""
-
     bbox: Tuple[int, int, int, int]
     orientation: str
     confidence: float
@@ -63,8 +51,6 @@ class FaceDetection:
 
 
 class FaceDetector:
-    """Phát hiện khuôn mặt bằng YuNet, trích 6 điểm mốc thật + EAR bằng MediaPipe."""
-
     def __init__(
         self,
         frontal_cascade_path: str = config.HAAR_FRONTAL_FACE_PATH,
@@ -98,7 +84,6 @@ class FaceDetector:
 
     @staticmethod
     def _ensure_model_file(filename: str, url: str, auto_download: bool) -> Optional[Path]:
-        """Kiểm tra file mô hình trong data/models/ và tự tải nếu chưa có."""
         model_path = config.MODELS_DIR / filename
         if model_path.exists() and model_path.stat().st_size > 1024:
             return model_path
@@ -120,7 +105,6 @@ class FaceDetector:
             return None
 
     def _init_yunet(self, auto_download: bool = True) -> None:
-        """Khởi tạo OpenCV YuNet (cv2.FaceDetectorYN)."""
         if not hasattr(cv2, "FaceDetectorYN_create"):
             return
         model_path = self._ensure_model_file(YUNET_MODEL_NAME, YUNET_MODEL_URL, auto_download)
@@ -141,7 +125,6 @@ class FaceDetector:
             self._yunet = None
 
     def _init_mediapipe(self, auto_download: bool = True) -> None:
-        """Khởi tạo MediaPipe Face Landmarker (chế độ IMAGE trên từng vùng khuôn mặt)."""
         if not MEDIAPIPE_AVAILABLE or mp_python is None or mp_vision is None:
             return
         model_path = self._ensure_model_file(
@@ -169,7 +152,6 @@ class FaceDetector:
     def _compute_iou(
         box_a: Tuple[int, int, int, int], box_b: Tuple[int, int, int, int]
     ) -> float:
-        """Tính tỷ số giao trên hợp (Intersection over Union) của hai khung (x, y, w, h)."""
         ax1, ay1, aw, ah = box_a
         bx1, by1, bw, bh = box_b
         ax2, ay2 = ax1 + aw, ay1 + ah
@@ -210,7 +192,6 @@ class FaceDetector:
 
     @staticmethod
     def _compute_ear(pts_px: np.ndarray, indices: List[int]) -> float:
-        """Tính Eye Aspect Ratio (EAR) từ 6 điểm quanh một mắt."""
         p = pts_px[indices]
         v1 = float(np.linalg.norm(p[1] - p[5]))
         v2 = float(np.linalg.norm(p[2] - p[4]))
@@ -224,10 +205,6 @@ class FaceDetector:
         image_bgr: np.ndarray,
         bbox: Tuple[int, int, int, int],
     ) -> Optional[Tuple[np.ndarray, float]]:
-        """
-        Chạy MediaPipe Face Landmarker trên vùng khuôn mặt mở rộng (+30% lề)
-        để lấy 6 điểm mốc 2D thật cho solvePnP và eye_open_score theo EAR.
-        """
         if self._landmarker is None or mp is None:
             return None
 
@@ -327,7 +304,6 @@ class FaceDetector:
 
     @staticmethod
     def segment_eye_otsu(eye_roi_gray: np.ndarray) -> Tuple[float, np.ndarray]:
-        """Phân đoạn vùng mắt bằng Otsu Thresholding để tính chỉ số mở mắt [0..1]."""
         if (
             eye_roi_gray is None
             or eye_roi_gray.size == 0
@@ -378,7 +354,6 @@ class FaceDetector:
     def detect_eyes_and_score(
         self, face_roi_gray: np.ndarray, orientation: str
     ) -> Tuple[float, List[Tuple[int, int, int, int]]]:
-        """Tính điểm mở mắt dự phòng bằng Haar Eye + Otsu khi không có MediaPipe."""
         fh, fw = face_roi_gray.shape[:2]
         y_start = int(fh * config.EYE_REGION_Y_START)
         y_end = max(y_start + 8, int(fh * config.EYE_REGION_Y_END))
@@ -426,7 +401,6 @@ class FaceDetector:
         eye_boxes: List[Tuple[int, int, int, int]],
         orientation: str = "frontal",
     ) -> np.ndarray:
-        """Ước lượng 6 điểm mốc 2D dự phòng khi chạy fallback Haar."""
         x, y, w, h = bbox
         left_eye_outer = np.array([x + 0.25 * w, y + 0.36 * h], dtype=np.float64)
         right_eye_outer = np.array([x + 0.75 * w, y + 0.36 * h], dtype=np.float64)
@@ -497,10 +471,6 @@ class FaceDetector:
         enhanced_gray: np.ndarray,
         image_bgr: Optional[np.ndarray] = None,
     ) -> List[FaceDetection]:
-        """
-        Phát hiện khuôn mặt bằng YuNet trên ảnh màu BGR (nếu có) và trích xuất
-        6 điểm mốc 2D thật + EAR bằng MediaPipe Face Landmarker.
-        """
         if self._yunet is None:
             return self._detect_with_haar_fallback(enhanced_gray)
 

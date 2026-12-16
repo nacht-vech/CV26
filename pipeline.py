@@ -1,14 +1,3 @@
-"""
-Pipeline tổng hợp liên kết 5 module xử lý thị giác máy tính:
-1. ImagePreprocessor (Grayscale, Gaussian 5x5, CLAHE, Sobel)
-2. FaceDetector (Haar frontal+profile, Otsu eye_open_score, 6 điểm mốc 2D)
-3. FaceRecognizer (LBP 8x8 + Chi-squared / SVM / KNN)
-4. HeadPoseEstimator (Pinhole + solvePnP -> Yaw, Pitch, Roll & Gaze 2D)
-5. ConcentrationEvaluator (Điểm 0-100%, làm mượt 5 khung hình, Rule-based + RBF-SVM)
-Cùng chức năng vẽ trực quan Bounding Box đổi màu, mũi tên hướng nhìn, xuất nhật ký CSV
-và chế độ tối ưu thời gian thực (Live Cam) với cache nhận diện theo IoU.
-"""
-
 import csv
 from dataclasses import asdict
 from datetime import datetime
@@ -31,8 +20,6 @@ from modules import (
 
 
 class ClassroomConcentrationPipeline:
-    """Điều phối toàn bộ quy trình phân tích mức độ tập trung sinh viên trong lớp học."""
-
     CSV_HEADERS = [
         "timestamp",
         "frame_id",
@@ -90,7 +77,6 @@ class ClassroomConcentrationPipeline:
 
     @staticmethod
     def _to_ascii_label(text: str) -> str:
-        """Chuyển chuỗi tiếng Việt có dấu sang không dấu để OpenCV putText hiển thị rõ nét."""
         replaced = text.replace("đ", "d").replace("Đ", "D")
         normalized = unicodedata.normalize("NFKD", replaced)
         return normalized.encode("ascii", "ignore").decode("ascii")
@@ -101,10 +87,6 @@ class ClassroomConcentrationPipeline:
         student_name: str,
         image_bgr: np.ndarray,
     ) -> Dict[str, Any]:
-        """
-        Tiền xử lý ảnh đăng ký, trích vùng khuôn mặt lớn nhất (hoặc dùng toàn ảnh nếu
-        ảnh đã cắt sát khuôn mặt), trích đặc trưng LBP 8x8 và huấn luyện lại SVM/KNN.
-        """
         with self._lock:
             prep = self.preprocessor.process(image_bgr, compute_sobel=False)
             detections = self.detector.detect(prep.enhanced, image_bgr=image_bgr)
@@ -149,13 +131,6 @@ class ClassroomConcentrationPipeline:
         summary: Dict[str, Any],
         fps: float,
     ) -> np.ndarray:
-        """
-        Vẽ trực quan kết quả lên ảnh:
-        - Bounding Box đổi màu theo 4 trạng thái tập trung
-        - 6 điểm mốc khuôn mặt 2D
-        - Mũi tên hướng nhìn (Gaze Vector) từ đỉnh mũi
-        - Thanh thông tin tổng hợp lớp học
-        """
         canvas = image_bgr.copy()
         img_h, img_w = canvas.shape[:2]
 
@@ -240,7 +215,6 @@ class ClassroomConcentrationPipeline:
         records: List[Dict[str, Any]],
         csv_path: Optional[Path] = None,
     ) -> Path:
-        """Ghi nối tiếp các bản ghi phân tích sinh viên ra tệp CSV (mã hóa UTF-8 BOM cho Excel)."""
         target_path = Path(csv_path) if csv_path is not None else self.csv_log_path
         target_path.parent.mkdir(parents=True, exist_ok=True)
         file_exists = target_path.exists() and target_path.stat().st_size > 0
@@ -258,7 +232,6 @@ class ClassroomConcentrationPipeline:
     def _match_or_create_track(
         self, bbox: Tuple[int, int, int, int], iou_threshold: float = 0.30
     ) -> Dict[str, Any]:
-        """Khớp khuôn mặt với track gần nhất bằng IoU để giữ ổn định ID và cache nhận diện."""
         best_track = None
         best_iou = iou_threshold
         for tr in self._live_tracks:
@@ -293,7 +266,6 @@ class ClassroomConcentrationPipeline:
         recog_interval: int = 10,
         log_interval_sec: float = 1.0,
     ) -> Dict[str, Any]:
-        """Phân tích tối ưu cho khung hình Live Cam: tắt Sobel, cache nhận diện, ghi CSV định kỳ."""
         now = time.monotonic()
         should_save_csv = (now - self._last_live_csv_time) >= log_interval_sec
         result = self.analyze_image(
@@ -319,7 +291,6 @@ class ClassroomConcentrationPipeline:
         use_track_cache: bool = False,
         recog_interval: int = 10,
     ) -> Dict[str, Any]:
-        """Chạy đầy đủ pipeline 5 module trên một ảnh BGR và trả về kết quả chi tiết."""
         with self._lock:
             t_start = time.perf_counter()
             self.frame_counter += 1
@@ -468,7 +439,6 @@ class ClassroomConcentrationPipeline:
             }
 
     def get_stats(self) -> Dict[str, Any]:
-        """Trả về thống kê tổng hợp từ đầu phiên làm việc."""
         with self._lock:
             state_distribution = {label: 0 for label in config.STATE_LABELS.values()}
             for rec in self.session_records:
@@ -500,7 +470,6 @@ class ClassroomConcentrationPipeline:
             }
 
     def reset_session(self, clear_enrolled: bool = False) -> Dict[str, Any]:
-        """Đặt lại lịch sử phân tích, cửa sổ trượt 5 khung hình và tùy chọn xóa SV đã đăng ký."""
         with self._lock:
             self.frame_counter = 0
             self.session_records.clear()
