@@ -1,5 +1,5 @@
-# === [SECTION 11.1]: THƯ VIỆN XỬ LÝ ẢNH, NHẬN DIỆN & ĐIỂM MỐC KHUÔN MẶT ===
-opencv-python>=4.9.0,<5.0.0
+# === [SECTION 11.1]: THƯ VIỆN XỬ LÝ ẢNH, PHÁT HIỆN ĐIỂM MỐC VÀ MA TRẬN ===
+opencv-contrib-python>=4.9.0,<5.0.0
 numpy>=1.26.0
 mediapipe>=0.10.14
 
