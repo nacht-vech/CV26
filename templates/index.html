@@ -419,7 +419,7 @@
                 <span class="dot"></span>
                 <span id="healthText">Đang kiểm tra kết nối...</span>
             </span>
-            <button class="btn btn-outline" type="button" onclick="exportCsv()">Tải nhật ký CSV</button
+            <button class="btn btn-outline" type="button" onclick="exportCsv()">Tải nhật ký CSV</button>
             <button class="btn btn-outline" type="button" onclick="loadStats()">Làm mới thống kê</button>
             <button class="btn btn-danger" type="button" onclick="resetSession(false)">Đặt lại phiên</button>
         </div>
@@ -549,6 +549,40 @@
 
             <!-- Chế độ 2: Ảnh tĩnh -->
             <div id="imagePanel" class="hidden">
+                <form id="analyzeForm">
+                    <div class="form-group">
+                        <label for="analyzeFile">Chọn ảnh chụp lớp học hoặc sinh viên</label>
+                        <input class="form-control" type="file" id="analyzeFile" name="file" accept="image/*" required />
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="recognitionMethod">Bộ nhận diện khuôn mặt (LBP 8×8)</label>
+                            <select class="form-control" id="recognitionMethod" name="recognition_method">
+                                <option value="auto">Tự động (Ưu tiên SVM)</option>
+                                <option value="svm">cv2.ml.SVM</option>
+                                <option value="knn">cv2.ml.KNearest (KNN)</option>
+                                <option value="chi_squared">Chi-squared Matching</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="classifierMode">Bộ phân lớp 4 trạng thái</label>
+                            <select class="form-control" id="classifierMode" name="classifier_mode">
+                                <option value="hybrid">Kết hợp (Rule + RBF-SVM)</option>
+                                <option value="rule">Luật chuyên gia (Rule-based)</option>
+                                <option value="svm">Học máy (RBF-SVM)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button class="btn btn-primary" type="submit" id="analyzeBtn">Phân tích mức độ tập trung</button>
+                    <div class="alert-box" id="analyzeAlert"></div>
+                </form>
+
+                <div class="preview-box">
+                    <img id="resultImage" alt="Ảnh kết quả phân tích" />
+                    <div class="preview-placeholder" id="previewPlaceholder">
+                        Ảnh kết quả phân tích (Bounding Box đổi màu + Mũi tên hướng nhìn 2D) sẽ hiển thị tại đây.
+                    </div>
+                </div>
             </div>
 
             <div class="distribution-bar" id="stateDistribution">
